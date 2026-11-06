@@ -1,6 +1,7 @@
 """T173 결과 집계: cv/<설정>/fold*_probs.json(자체 사진 held-out) + fold*_field.json(현장 프레임).
 
 실행 (워크트리 루트): PYTHONIOENCODING=utf-8 python train/t173/t173_report.py a b c
+json은 t173_cv.py가 시스템 기본 인코딩(cp949)으로 써서 같은 기본값으로 읽는다.
 판정은 앱·groupkfold_cv.py와 같은 임계값(decide): 최고 클래스가 임계값 미만이면 '무판정'.
 주 지표는 근사중복 클러스터당 1장(dupc) — T102/T103과 같은 집계.
 야간(추정): 촬영 시각이 06시 전이거나 그 달 서울 일몰+20분 이후. 확인 방법: 시트로 표본 확인.
@@ -34,10 +35,10 @@ def load(tag):
     for k in range(5):
         p = d / f"fold{k}_probs.json"
         if p.exists():
-            recs += json.load(open(p, encoding="utf-8"))
+            recs += json.load(open(p))
         q = d / f"fold{k}_field.json"
         if q.exists():
-            field += json.load(open(q, encoding="utf-8"))
+            field += json.load(open(q))
     seen, ded = set(), []
     for r in recs:
         if r["dupc"] not in seen:
