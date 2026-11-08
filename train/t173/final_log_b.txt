@@ -1,0 +1,79 @@
+[T173] 설정 b, 출력 C:\vibecoding\crossWalk\.claude\worktrees\t173-classifier-neg-0a84ad\train\t173\models\final_b
+
+[1] 데이터 준비 중...
+[train] {'0_none': 240, '1_approach': 167, '2_front': 234, '3_left': 225, '4_right': 222, '5_crossed': 73}
+[val] {'0_none': 30, '1_approach': 20, '2_front': 29, '3_left': 28, '4_right': 27, '5_crossed': 9}
+[test] {'0_none': 30, '1_approach': 22, '2_front': 30, '3_left': 29, '4_right': 29, '5_crossed': 10}
+[T173] 새 none 25장 -> train/0_none (지금 265장)
+
+[2] DataLoader 구성 중...
+[T91] 학습 전용 추가 소스 0_none_aihub: 362장 -> none
+[T91] 학습 전용 추가 소스 0_none_surface: 650장 -> none
+[T91] 학습 전용 추가 소스 0_none_surface_far: 400장 -> none
+[T91] 학습 전용 추가 소스 1_approach_surface: 75장 -> approach
+[T91] 학습 전용 추가 소스 2_front_surface: 165장 -> front
+[T91] 학습 전용 추가 소스 3_left_surface: 2장 -> left
+[T91] 학습 전용 추가 소스 4_right_surface: 2장 -> right
+[T91] 학습 전용 추가 소스 5_crossed_surface: 16장 -> crossed
+[T91] 추가 소스 1672장, 샘플링 비율 10% 고정 (train 총 2858장)
+클래스 매핑(class_to_idx): {'0_none': 0, '1_approach': 1, '2_front': 2, '3_left': 3, '4_right': 4, '5_crossed': 5}
+기대 순서(CLASS_DIRS): ['0_none', '1_approach', '2_front', '3_left', '4_right', '5_crossed']
+의미 라벨(LABELS, classifier.dart의 _labels와 동일해야 함): ['none', 'approach', 'front', 'left', 'right', 'crossed']
+
+[3] 모델 구성 중...
+
+[4] 학습 시작...
+클래스별 train 개수: {'0_none': 265, '1_approach': 167, '2_front': 234, '3_left': 225, '4_right': 222, '5_crossed': 73}
+클래스 가중치 (max_count/count): {'0_none': 1.0, '1_approach': 1.5868263473053892, '2_front': 1.1324786324786325, '3_left': 1.1777777777777778, '4_right': 1.1936936936936937, '5_crossed': 3.6301369863013697}
+
+=== 1차 학습 (backbone frozen) ===
+Epoch 01 | train loss=0.8691 acc=0.6228 | val loss=0.9543 acc=0.5874
+Epoch 02 | train loss=0.5208 acc=0.7747 | val loss=0.6193 acc=0.7762
+Epoch 03 | train loss=0.4420 acc=0.8009 | val loss=0.7186 acc=0.7413
+Epoch 04 | train loss=0.4539 acc=0.7929 | val loss=0.5527 acc=0.7413
+Epoch 05 | train loss=0.3755 acc=0.8415 | val loss=0.4886 acc=0.8112
+Epoch 06 | train loss=0.3248 acc=0.8618 | val loss=0.5004 acc=0.7902
+Epoch 07 | train loss=0.3080 acc=0.8562 | val loss=0.5347 acc=0.7762
+Epoch 08 | train loss=0.2907 acc=0.8649 | val loss=0.4637 acc=0.8252
+Epoch 09 | train loss=0.2397 acc=0.8915 | val loss=0.4757 acc=0.7413
+Epoch 10 | train loss=0.2501 acc=0.8894 | val loss=0.4551 acc=0.8182
+
+=== 2차 학습 (fine-tuning) ===
+Epoch 01 | train loss=0.1586 acc=0.9332 | val loss=0.2851 acc=0.8671
+  -> Best model saved (val_acc=0.8671)
+Epoch 02 | train loss=0.1126 acc=0.9563 | val loss=0.2627 acc=0.8951
+  -> Best model saved (val_acc=0.8951)
+Epoch 03 | train loss=0.0975 acc=0.9601 | val loss=0.2484 acc=0.9161
+  -> Best model saved (val_acc=0.9161)
+Epoch 04 | train loss=0.0737 acc=0.9741 | val loss=0.1966 acc=0.9371
+  -> Best model saved (val_acc=0.9371)
+Epoch 05 | train loss=0.0647 acc=0.9755 | val loss=0.1954 acc=0.9301
+Epoch 06 | train loss=0.0477 acc=0.9853 | val loss=0.1954 acc=0.9301
+Epoch 07 | train loss=0.0493 acc=0.9825 | val loss=0.1950 acc=0.9301
+Epoch 08 | train loss=0.0457 acc=0.9825 | val loss=0.1909 acc=0.9441
+  -> Best model saved (val_acc=0.9441)
+Epoch 09 | train loss=0.0468 acc=0.9881 | val loss=0.1875 acc=0.9441
+Epoch 10 | train loss=0.0436 acc=0.9867 | val loss=0.1878 acc=0.9371
+
+[5] 최적 모델 로드 후 평가...
+
+=== Test Set 평가 ===
+              precision    recall  f1-score   support
+
+      0_none       0.93      0.90      0.92        30
+  1_approach       0.91      0.91      0.91        22
+     2_front       0.91      0.70      0.79        30
+      3_left       0.85      0.97      0.90        29
+     4_right       0.84      0.93      0.89        29
+   5_crossed       0.91      1.00      0.95        10
+
+    accuracy                           0.89       150
+   macro avg       0.89      0.90      0.89       150
+weighted avg       0.89      0.89      0.88       150
+
+혼동행렬 저장: C:\vibecoding\crossWalk\.claude\worktrees\t173-classifier-neg-0a84ad\train\t173\models\final_b\confusion_matrix.png
+
+[6] ONNX 변환(앱 형식)...
+ONNX(앱 형식) 저장: C:\vibecoding\crossWalk\.claude\worktrees\t173-classifier-neg-0a84ad\train\t173\models\final_b\crosswalk_model.onnx sha256=b92d606bcc383f35fe77d9567fc4d050b4f7c29cd1fe47d79e0f10ea812653c1
+
+완료!
