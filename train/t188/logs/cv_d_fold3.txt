@@ -1,0 +1,45 @@
+T173 설정=d 재현=False folds=[3] 데이터=C:\vibecoding\crossWalk torch 스레드=1
+224 캐시: 신규 0 / 유지 1455
+이미지 1454장 / 세션 255개 / 근사중복 클러스터 1453개
+[검사 통과] 세션 255개, 근사중복 클러스터 1453개 — 모두 단일 fold에 귀속
+  fold0: 291장 {'approach': 42, 'left': 56, 'front': 59, 'right': 56, 'none': 60, 'crossed': 18}
+  fold1: 291장 {'approach': 42, 'front': 59, 'left': 57, 'right': 55, 'none': 60, 'crossed': 18}
+  fold2: 291장 {'approach': 42, 'front': 58, 'left': 56, 'crossed': 19, 'right': 56, 'none': 60}
+  fold3: 291장 {'right': 55, 'left': 57, 'approach': 42, 'front': 59, 'crossed': 18, 'none': 60}
+  fold4: 290장 {'approach': 41, 'front': 58, 'left': 56, 'right': 56, 'none': 60, 'crossed': 19}
+[T90] 학습 전용 추가 소스 0_none_aihub: 362장 -> 'none'
+[T90] 학습 전용 추가 소스 0_none_surface: 650장 -> 'none'
+[T90] 학습 전용 추가 소스 0_none_surface_far: 400장 -> 'none'
+[T90] 학습 전용 추가 소스 1_approach_surface: 75장 -> 'approach'
+[T90] 학습 전용 추가 소스 2_front_surface: 165장 -> 'front'
+[T90] 학습 전용 추가 소스 3_left_surface: 2장 -> 'left'
+[T90] 학습 전용 추가 소스 4_right_surface: 2장 -> 'right'
+[T90] 학습 전용 추가 소스 5_crossed_surface: 16장 -> 'crossed'
+11/11 그룹→fold: {"1111_18:15": 0, "1111_17:54": 1, "1111_18:20": 2, "1111_18:07": 3}
+현장 그룹→fold: {"1104_18:15": 0, "1030_13:59": 1, "1106_13:14": 2, "1030_14:18": 3, "1025_18:11": 4, "1027_12:17": 0, "1025_12:19": 3, "1028_16:39": 2, "1024_13:34": 1, "1106_12:58": 3, "1029_16:18": 4, "1026_21:35": 4, "1026_21:39": 2, "1028_16:54": 3, "1028_16:49": 1, "1106_13:07": 4, "1025_18:01": 2, "1030_14:10": 3, "1104_17:52": 1, "1104_18:08": 2, "1025_18:06": 3, "1026_21:45": 4, "1028_16:27": 3, "1028_16:31": 4}
+현장 fold 부하: [{'none25': 13, 'ap44': 10, 'all': 42}, {'none25': 6, 'ap44': 7, 'all': 37}, {'none25': 3, 'ap44': 7, 'all': 37}, {'none25': 3, 'ap44': 8, 'all': 37}, {'none25': 0, 'ap44': 12, 'all': 37}]
+[fold 3] train=2725 val=154 test=291 현장추가=44 (22 none, 22 approach)
+[fold 3] train 클래스별: {'approach': 168, 'left': 188, 'front': 201, 'right': 197, 'crossed': 71, 'none': 228}
+[fold 3] 손실가중 ON: [1.0, 1.36, 1.13, 1.21, 1.16, 3.21]
+[fold 3] frozen 01/10 loss=0.9231 acc=0.6040 val=0.6948 (180s)
+[fold 3] frozen 02/10 loss=0.5927 acc=0.7519 val=0.7273 (315s)
+[fold 3] frozen 03/10 loss=0.4761 acc=0.7960 val=0.8117 (499s)
+[fold 3] frozen 04/10 loss=0.5074 acc=0.7857 val=0.8117 (666s)
+[fold 3] frozen 05/10 loss=0.4220 acc=0.8283 val=0.7857 (826s)
+[fold 3] frozen 06/10 loss=0.3496 acc=0.8536 val=0.7727 (1007s)
+[fold 3] frozen 07/10 loss=0.3368 acc=0.8609 val=0.8182 (1208s)
+[fold 3] frozen 08/10 loss=0.2976 acc=0.8771 val=0.7987 (1349s)
+[fold 3] frozen 09/10 loss=0.2753 acc=0.8822 val=0.8506 (1489s)
+[fold 3] frozen 10/10 loss=0.2549 acc=0.8950 val=0.8377 (1622s)
+[fold 3] ft     01/10 loss=0.1462 acc=0.9497 val=0.8896 (1985s)
+[fold 3] ft     02/10 loss=0.1007 acc=0.9644 val=0.8831 (2414s)
+[fold 3] ft     03/10 loss=0.0983 acc=0.9633 val=0.8636 (2800s)
+[fold 3] ft     04/10 loss=0.0675 acc=0.9739 val=0.8831 (3341s)
+[fold 3] ft     05/10 loss=0.0594 acc=0.9809 val=0.9156 (3670s)
+[fold 3] ft     06/10 loss=0.0510 acc=0.9864 val=0.9026 (4020s)
+[fold 3] ft     07/10 loss=0.0471 acc=0.9853 val=0.9026 (4346s)
+[fold 3] ft     08/10 loss=0.0397 acc=0.9868 val=0.9026 (4657s)
+[fold 3] ft     09/10 loss=0.0397 acc=0.9883 val=0.9026 (4967s)
+[fold 3] ft     10/10 loss=0.0383 acc=0.9875 val=0.9026 (5271s)
+[fold 3] best val_acc=0.9156
+[fold 3] 완료 — held-out 291장, 현장 37장 (5278s)

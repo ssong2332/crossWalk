@@ -1,0 +1,80 @@
+[T173] 설정 d, 출력 C:\vibecoding\crossWalk\.claude\worktrees\t188-classifier-approach-c7cb07\train\t188\models\final_d
+
+[1] 데이터 준비 중...
+[train] {'0_none': 240, '1_approach': 167, '2_front': 234, '3_left': 225, '4_right': 222, '5_crossed': 73}
+[val] {'0_none': 30, '1_approach': 20, '2_front': 29, '3_left': 28, '4_right': 27, '5_crossed': 9}
+[test] {'0_none': 30, '1_approach': 22, '2_front': 30, '3_left': 29, '4_right': 29, '5_crossed': 10}
+[T173] 새 none 25장 -> train/0_none (지금 265장)
+[T188] 11/11 approach 22장 -> train/1_approach (지금 189장)
+
+[2] DataLoader 구성 중...
+[T91] 학습 전용 추가 소스 0_none_aihub: 362장 -> none
+[T91] 학습 전용 추가 소스 0_none_surface: 650장 -> none
+[T91] 학습 전용 추가 소스 0_none_surface_far: 400장 -> none
+[T91] 학습 전용 추가 소스 1_approach_surface: 75장 -> approach
+[T91] 학습 전용 추가 소스 2_front_surface: 165장 -> front
+[T91] 학습 전용 추가 소스 3_left_surface: 2장 -> left
+[T91] 학습 전용 추가 소스 4_right_surface: 2장 -> right
+[T91] 학습 전용 추가 소스 5_crossed_surface: 16장 -> crossed
+[T91] 추가 소스 1672장, 샘플링 비율 10% 고정 (train 총 2880장)
+클래스 매핑(class_to_idx): {'0_none': 0, '1_approach': 1, '2_front': 2, '3_left': 3, '4_right': 4, '5_crossed': 5}
+기대 순서(CLASS_DIRS): ['0_none', '1_approach', '2_front', '3_left', '4_right', '5_crossed']
+의미 라벨(LABELS, classifier.dart의 _labels와 동일해야 함): ['none', 'approach', 'front', 'left', 'right', 'crossed']
+
+[3] 모델 구성 중...
+
+[4] 학습 시작...
+클래스별 train 개수: {'0_none': 265, '1_approach': 189, '2_front': 234, '3_left': 225, '4_right': 222, '5_crossed': 73}
+클래스 가중치 (max_count/count): {'0_none': 1.0, '1_approach': 1.402116402116402, '2_front': 1.1324786324786325, '3_left': 1.1777777777777778, '4_right': 1.1936936936936937, '5_crossed': 3.6301369863013697}
+
+=== 1차 학습 (backbone frozen) ===
+Epoch 01 | train loss=0.8504 acc=0.6236 | val loss=1.0473 acc=0.5245
+Epoch 02 | train loss=0.5717 acc=0.7545 | val loss=0.6771 acc=0.7483
+Epoch 03 | train loss=0.4730 acc=0.7913 | val loss=0.6330 acc=0.7762
+Epoch 04 | train loss=0.4408 acc=0.8104 | val loss=0.5784 acc=0.7552
+Epoch 05 | train loss=0.3715 acc=0.8347 | val loss=0.4929 acc=0.8112
+Epoch 06 | train loss=0.3534 acc=0.8431 | val loss=0.4354 acc=0.8741
+Epoch 07 | train loss=0.3316 acc=0.8531 | val loss=0.4908 acc=0.8182
+Epoch 08 | train loss=0.2976 acc=0.8715 | val loss=0.4670 acc=0.8112
+Epoch 09 | train loss=0.2840 acc=0.8705 | val loss=0.4471 acc=0.8042
+Epoch 10 | train loss=0.2698 acc=0.8872 | val loss=0.5071 acc=0.7832
+
+=== 2차 학습 (fine-tuning) ===
+Epoch 01 | train loss=0.1625 acc=0.9361 | val loss=0.3142 acc=0.8741
+  -> Best model saved (val_acc=0.8741)
+Epoch 02 | train loss=0.1248 acc=0.9434 | val loss=0.2642 acc=0.8811
+  -> Best model saved (val_acc=0.8811)
+Epoch 03 | train loss=0.0879 acc=0.9653 | val loss=0.2642 acc=0.9231
+  -> Best model saved (val_acc=0.9231)
+Epoch 04 | train loss=0.0786 acc=0.9705 | val loss=0.2309 acc=0.9161
+Epoch 05 | train loss=0.0539 acc=0.9819 | val loss=0.1996 acc=0.9231
+Epoch 06 | train loss=0.0654 acc=0.9826 | val loss=0.2272 acc=0.9231
+Epoch 07 | train loss=0.0415 acc=0.9882 | val loss=0.2008 acc=0.9371
+  -> Best model saved (val_acc=0.9371)
+Epoch 08 | train loss=0.0437 acc=0.9833 | val loss=0.2090 acc=0.9510
+  -> Best model saved (val_acc=0.9510)
+Epoch 09 | train loss=0.0395 acc=0.9903 | val loss=0.2037 acc=0.9441
+Epoch 10 | train loss=0.0478 acc=0.9844 | val loss=0.2050 acc=0.9371
+
+[5] 최적 모델 로드 후 평가...
+
+=== Test Set 평가 ===
+              precision    recall  f1-score   support
+
+      0_none       0.93      0.90      0.92        30
+  1_approach       0.83      0.86      0.84        22
+     2_front       0.92      0.77      0.84        30
+      3_left       0.87      0.93      0.90        29
+     4_right       0.84      0.93      0.89        29
+   5_crossed       0.90      0.90      0.90        10
+
+    accuracy                           0.88       150
+   macro avg       0.88      0.88      0.88       150
+weighted avg       0.88      0.88      0.88       150
+
+혼동행렬 저장: C:\vibecoding\crossWalk\.claude\worktrees\t188-classifier-approach-c7cb07\train\t188\models\final_d\confusion_matrix.png
+
+[6] ONNX 변환(앱 형식)...
+ONNX(앱 형식) 저장: C:\vibecoding\crossWalk\.claude\worktrees\t188-classifier-approach-c7cb07\train\t188\models\final_d\crosswalk_model.onnx sha256=28829cfbe5708975f15e795c5de574f411132a905caa15ff7f8b1ca0ef3ce0b3
+
+완료!
