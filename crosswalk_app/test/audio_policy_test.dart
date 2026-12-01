@@ -521,7 +521,7 @@ void main() {
       final p = AudioPolicy();
       p.markStarted(FeedbackPriority.p0);
       p.putPending(FeedbackPriority.p1, entry, t0);
-      p.markStarted(FeedbackPriority.p0, message: '즉시 왼쪽으로 가세요');
+      p.markStarted(FeedbackPriority.p0, message: '즉시 9시 방향으로 가세요');
       p.markFinished(FeedbackPriority.p0, ms(-500), ms(1000), current: false);
       expect(p.pendingExpiry(ms(4500)), isNull, reason: '새 P0 재생 중');
       p.markFinished(FeedbackPriority.p0, ms(1000), ms(4000));

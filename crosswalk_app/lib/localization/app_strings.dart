@@ -116,7 +116,8 @@ class AppStrings {
   final String recoveredMessage;
 
   // T102: 끝 전용 음성(사용자 확정 B안). 행동을 먼저 말하고 반대 방향 단어는
-  // 쓰지 않는다 — 차도 위에서 첫 단어가 "왼쪽"이면 반대로 반응할 수 있다.
+  // 쓰지 않는다 — 차도 위에서 첫 단어가 벗어난 쪽 시각이면 반대로 반응할 수 있다.
+  // T214(2026-12-01): 방향은 정면 12시 기준 시계 숫자로, 가야 할 쪽 시각만 말한다.
   final String leftEdgeMessage;
   final String rightEdgeMessage;
 
@@ -509,17 +510,17 @@ class AppStrings {
     retryButton: '다시 시도',
     openSettingsButton: '설정 열기',
     confidenceLabel: '신뢰도',
-    leftDeviationMessageMild: '오른쪽으로 가세요',
-    leftDeviationMessageSevere: '즉시 오른쪽으로 가세요',
-    rightDeviationMessageMild: '왼쪽으로 가세요',
-    rightDeviationMessageSevere: '즉시 왼쪽으로 가세요',
+    leftDeviationMessageMild: '2시 방향으로 가세요',
+    leftDeviationMessageSevere: '즉시 3시 방향으로 가세요',
+    rightDeviationMessageMild: '10시 방향으로 가세요',
+    rightDeviationMessageSevere: '즉시 9시 방향으로 가세요',
     recoveredMessage: '직진하세요',
-    leftEdgeMessage: '오른쪽으로 가세요. 가장자리입니다',
-    rightEdgeMessage: '왼쪽으로 가세요. 가장자리입니다',
-    leftEdgeRapidMessage: '오른쪽! 가장자리',
-    rightEdgeRapidMessage: '왼쪽! 가장자리',
-    leftSevereRapidMessage: '오른쪽, 지금',
-    rightSevereRapidMessage: '왼쪽, 지금',
+    leftEdgeMessage: '3시 방향으로 가세요. 가장자리입니다',
+    rightEdgeMessage: '9시 방향으로 가세요. 가장자리입니다',
+    leftEdgeRapidMessage: '3시! 가장자리',
+    rightEdgeRapidMessage: '9시! 가장자리',
+    leftSevereRapidMessage: '3시, 지금',
+    rightSevereRapidMessage: '9시, 지금',
     leftEdgeTurnedMessage: '왼쪽 끝입니다',
     rightEdgeTurnedMessage: '오른쪽 끝입니다',
     surfaceRoadMessage: '차도입니다',
