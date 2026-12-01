@@ -70,6 +70,6 @@ void main() {
     final t2 = t1.add(const Duration(milliseconds: 300));
     final next = angleRelabel(state, -21.5268);
     expect(next, 'right');
-    expect(feedback.decideMessage(next!, -21.5268, t2), '왼쪽으로 가세요');
+    expect(feedback.decideMessage(next!, -21.5268, t2), '10시 방향으로 가세요');
   });
 }

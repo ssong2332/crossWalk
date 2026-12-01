@@ -64,10 +64,10 @@ class _FakeTimer implements Timer {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const leftMild = '오른쪽으로 가세요';
-  const leftSevere = '즉시 오른쪽으로 가세요';
-  const rightMild = '왼쪽으로 가세요';
-  const rightSevere = '즉시 왼쪽으로 가세요';
+  const leftMild = '2시 방향으로 가세요';
+  const leftSevere = '즉시 3시 방향으로 가세요';
+  const rightMild = '10시 방향으로 가세요';
+  const rightSevere = '즉시 9시 방향으로 가세요';
   // T84: decideMessage(class, angleDegrees, now)의 두 번째 인자는 각도
   // 모델의 보정 각도(도)다. |각도| >= FeedbackService.severeAngleDegrees(25)
   // 이면 심함. 아래 두 상수로 강도와 무관한 기존 쿨다운/전이 테스트를
@@ -316,18 +316,18 @@ void main() {
     test('returns the exact left-deviation Korean messages (mild/severe)', () {
       expect(
         FeedbackService().decideMessage('left', mild, DateTime(2026, 1, 1)),
-        '오른쪽으로 가세요',
+        '2시 방향으로 가세요',
       );
       expect(
         FeedbackService().decideMessage('left', severe, DateTime(2026, 1, 1)),
-        '즉시 오른쪽으로 가세요',
+        '즉시 3시 방향으로 가세요',
       );
     });
 
     test('returns the exact right-deviation Korean messages (mild/severe)', () {
       expect(
         FeedbackService().decideMessage('right', mild, DateTime(2026, 1, 1)),
-        '왼쪽으로 가세요',
+        '10시 방향으로 가세요',
       );
       expect(
         FeedbackService().decideMessage('right', severe, DateTime(2026, 1, 1)),
@@ -860,9 +860,9 @@ void main() {
 
     test('끝이면 끝 전용 문구(B안)를 낸다', () {
       expect(FeedbackService().decideMessage('left', 20, t0, atEdge: true),
-          '오른쪽으로 가세요. 가장자리입니다');
+          '3시 방향으로 가세요. 가장자리입니다');
       expect(FeedbackService().decideMessage('right', -20, t0, atEdge: true),
-          '왼쪽으로 가세요. 가장자리입니다');
+          '9시 방향으로 가세요. 가장자리입니다');
     });
 
     test('끝이 아니면 기존 문구 그대로', () {
@@ -878,7 +878,7 @@ void main() {
       expect(
         service.decideMessage('left', 35, t0.add(const Duration(seconds: 1)),
             atEdge: true),
-        '오른쪽으로 가세요. 가장자리입니다',
+        '3시 방향으로 가세요. 가장자리입니다',
       );
       // 끝이 유지되면 쿨다운이 다시 걸린다.
       expect(
@@ -1815,10 +1815,10 @@ void main() {
   group('T183 서 있을 때 가장자리·직진 음성', () {
     final base = DateTime(2026, 11, 10, 19, 34, 40);
     DateTime at(int ms) => base.add(Duration(milliseconds: ms));
-    const rightEdge = '왼쪽으로 가세요. 가장자리입니다';
-    const leftEdge = '오른쪽으로 가세요. 가장자리입니다';
-    const leftMild = '오른쪽으로 가세요';
-    const rightMild = '왼쪽으로 가세요';
+    const rightEdge = '9시 방향으로 가세요. 가장자리입니다';
+    const leftEdge = '3시 방향으로 가세요. 가장자리입니다';
+    const leftMild = '2시 방향으로 가세요';
+    const rightMild = '10시 방향으로 가세요';
     const straight = '직진하세요';
 
     void stand(FeedbackService s, int fromMs, int toMs) {
@@ -3189,8 +3189,8 @@ void main() {
   // 단계 = 가장자리 2 > 즉시 1 > 보통 0. 마지막으로 '말한' 단계와 비교한다.
   // 시각을 인자로 받는 순수 판정이라 타이머가 없다 — 가짜 시계 대신 시각을 직접 준다.
   group('같은 방향 이탈 묶음 (T120)', () {
-    const leftEdge = '오른쪽으로 가세요. 가장자리입니다';
-    const rightEdge = '왼쪽으로 가세요. 가장자리입니다';
+    const leftEdge = '3시 방향으로 가세요. 가장자리입니다';
+    const rightEdge = '9시 방향으로 가세요. 가장자리입니다';
     final t0 = DateTime(2026, 10, 20, 12, 0, 0);
     Duration ms(int v) => Duration(milliseconds: v);
 
@@ -3487,7 +3487,7 @@ void main() {
       await s.alert('left', 0.9, angleDegrees: 35, atEdge: true); // 단계 상승
       await tester.pump(const Duration(milliseconds: 200));
       // T124: 앞 경고가 아직 재생 중(정책 기준)이라 빠른 상승 문장이 나간다.
-      const rapidEdge = '오른쪽! 가장자리';
+      const rapidEdge = '3시! 가장자리';
       expect(fake.speaking, rapidEdge);
       expect(fake.played, [rapidEdge], reason: '앞 요청은 speak를 보내지 않는다');
       expect(fake.ignored, isEmpty);
@@ -3793,7 +3793,7 @@ void main() {
   group('빠른 상승 (T124)', () {
     final t0 = DateTime(2026, 10, 21, 18, 0, 0);
     Duration ms(int v) => Duration(milliseconds: v);
-    const leftEdge = '오른쪽으로 가세요. 가장자리입니다';
+    const leftEdge = '3시 방향으로 가세요. 가장자리입니다';
 
     /// 정책이 '이탈 경고 재생 중'으로 보게 한다(실제 재생은 alert 테스트에서).
     void playing(FeedbackService s, String message,
@@ -3806,13 +3806,13 @@ void main() {
       expect(s.decideMessage('left', mild, t0), leftMild);
       playing(s, leftMild);
       expect(s.decideMessage('left', 35, t0.add(ms(271)), atEdge: true),
-          '오른쪽! 가장자리');
+          '3시! 가장자리');
       expect(s.lastDecisionRapid, isTrue);
 
       final s2 = FeedbackService();
       expect(s2.decideMessage('left', mild, t0), leftMild);
       playing(s2, leftMild);
-      expect(s2.decideMessage('left', severe, t0.add(ms(225))), '오른쪽, 지금');
+      expect(s2.decideMessage('left', severe, t0.add(ms(225))), '3시, 지금');
     });
 
     test('왼쪽으로 가야 할 때(right 이탈)는 "왼쪽"', () {
@@ -3820,11 +3820,11 @@ void main() {
       expect(s.decideMessage('right', -mild, t0), rightMild);
       playing(s, rightMild);
       expect(s.decideMessage('right', -35, t0.add(ms(300)), atEdge: true),
-          '왼쪽! 가장자리');
+          '9시! 가장자리');
       final s2 = FeedbackService();
       expect(s2.decideMessage('right', -mild, t0), rightMild);
       playing(s2, rightMild);
-      expect(s2.decideMessage('right', -severe, t0.add(ms(300))), '왼쪽, 지금');
+      expect(s2.decideMessage('right', -severe, t0.add(ms(300))), '9시, 지금');
     });
 
     test('T160: 즉시 -> 가장자리는 같은 단계(2)라 재생 중이어도 상승이 아니다', () {
@@ -3886,14 +3886,14 @@ void main() {
       expect(fake.speaking, leftMild);
       await s.alert('left', 0.9, angleDegrees: 35, atEdge: true); // 빠른 상승
       await tester.pump(const Duration(milliseconds: 200));
-      expect(fake.speaking, '오른쪽! 가장자리');
+      expect(fake.speaking, '3시! 가장자리');
       await tester.pump(const Duration(seconds: 2)); // 끝까지
       await s.alert('right', 0.9, angleDegrees: -mild); // 다음 발화
       await tester.pump(const Duration(milliseconds: 200));
       expect(fake.speaking, rightMild);
       expect(fake.rates, [closeTo(0.6, 1e-9), 0.5],
           reason: '빠른 상승 전에 0.6, 다음 발화 전에 0.5로 복귀');
-      expect(fake.played, [leftMild, '오른쪽! 가장자리', rightMild]);
+      expect(fake.played, [leftMild, '3시! 가장자리', rightMild]);
 
       final lines = EventLog.instance.earlyLines
           .map((l) => jsonDecode(l) as Map<String, dynamic>)
@@ -3901,7 +3901,7 @@ void main() {
       final say = lines.where((m) => m['ev'] == 'say').toList();
       expect(say.map((m) => m['rate']), [null, closeTo(0.6, 1e-9), null]);
       final ends = lines.where((m) => m['ev'] == 'say.end').toList();
-      final rapidEnd = ends.firstWhere((m) => m['text'] == '오른쪽! 가장자리');
+      final rapidEnd = ends.firstWhere((m) => m['text'] == '3시! 가장자리');
       expect(rapidEnd['rate'], closeTo(0.6, 1e-9));
       expect(rapidEnd['rateMs'], isA<int>());
       await tester.pump(const Duration(seconds: 2));
