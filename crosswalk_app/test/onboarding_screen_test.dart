@@ -87,9 +87,10 @@ void main() {
 
       expect(find.text('시작하기 전에'), findsOneWidget);
       expect(find.text('안전 이용 안내'), findsOneWidget);
-      expect(find.text('가슴거치 착용 방법'), findsOneWidget);
+      expect(find.text('손에 들고 사용하는 방법'), findsOneWidget);
       expect(
-        find.text('스마트폰을 목걸이형 거치대에 걸어 가슴 정면에 가깝게, 살짝 아래를 향하도록 착용하세요.'),
+        find.text('스마트폰을 세로로 세워 한 손에 들고, 가슴 높이에서 걸어가는 방향을 향하게 하세요. '
+            '카메라가 살짝 아래를 비추면 횡단보도가 잘 보입니다.'),
         findsOneWidget,
       );
       expect(find.text('법적 고지'), findsOneWidget);
@@ -115,7 +116,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(spokenMessages, hasLength(1));
-      expect(spokenMessages.single, contains('목걸이형 거치대'));
+      expect(spokenMessages.single, contains('한 손에 들고'));
       expect(spokenMessages.single, contains('흰지팡이·안내견·동행인'));
     });
   });

@@ -1,7 +1,7 @@
 # Architecture — crosswalk_app (횡단보도 이탈 감지)
 
 Owner: architect (see AGENTS.md). Others read-only.
-Last updated: 2026-07-18 (added §16 — T35 chest-mount posture vs. preprocessing/model review). Prior: 2026-07-16 (synced against T9/T10/T21/T23/T24/T25 fixes and T22 ONNX export-path trace, see `docs/Tasks.md`). Basis: direct inspection of `crosswalk_app/lib/**`, `crosswalk_app/test/**`, `crosswalk_app/pubspec.yaml`, `.github/workflows/build_apk.yml`, `train/train_model.py`, `train/export_onnx.py`, git history (commits `30a799e`, `3153d50`), and Python `onnx.load()` inspection of the shipped model. Every claim is cited to `file:line`, commit hash, or command output.
+Last updated: 2026-12-01 (T217: deployment posture changed to **handheld** — §16 note). Prior: 2026-07-18 (added §16 — T35 chest-mount posture vs. preprocessing/model review). Prior: 2026-07-16 (synced against T9/T10/T21/T23/T24/T25 fixes and T22 ONNX export-path trace, see `docs/Tasks.md`). Basis: direct inspection of `crosswalk_app/lib/**`, `crosswalk_app/test/**`, `crosswalk_app/pubspec.yaml`, `.github/workflows/build_apk.yml`, `train/train_model.py`, `train/export_onnx.py`, git history (commits `30a799e`, `3153d50`), and Python `onnx.load()` inspection of the shipped model. Every claim is cited to `file:line`, commit hash, or command output.
 Requirements source: `docs/PRD.md`. Unresolved product decisions are NOT re-decided here — they are cross-referenced to `docs/PRD.md` Open Questions (Q#…).
 
 > This document describes the system **as-built**. Where the root `ARCHITECTURE.md` disagrees with code, code wins (drift list in `docs/PRD.md` §"Known Documentation Drift"). Do not treat root `ARCHITECTURE.md` as authoritative.
@@ -317,6 +317,8 @@ See `docs/PRD.md` §"Open Questions" for the full unresolved-decisions list; not
 ---
 
 ## 16. Chest-mount posture vs. preprocessing/model — T35 review
+
+> **2026-12-01 (T217):** 사용 자세가 가슴 거치 → **손에 들고 사용**(세로, 한 손, 가슴 높이, 걷는 방향, 카메라 살짝 아래)으로 바뀌었다. 12/01 시각장애 학생 인터뷰("고정보다 손에 들고 카메라 인식 + 음성·진동이 낫다") 후 사용자 결정, T217. 아래 §16은 2026-07-18 시점 T35 검토 기록으로 그대로 둔다. 실기기 시험은 이미 손에 들고 했다(사용자 2026-12-01).
 
 Task: `docs/Tasks.md` T35 (P2) — re-review frame interpretation/preprocessing after Open Q#8
 (`docs/PRD.md:89`) confirmed the deployment posture as **chest-mount (목걸이/가슴대, lanyard),

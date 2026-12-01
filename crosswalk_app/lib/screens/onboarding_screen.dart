@@ -3,7 +3,8 @@ import '../localization/app_strings.dart';
 import '../services/feedback_service.dart';
 import 'camera_screen.dart';
 
-/// T40: first-run screen combining T19 (chest-mount posture guidance) and
+/// T40: first-run screen combining T19 (posture guidance — handheld since
+/// T217, 2026-12-01; was chest mount) and
 /// T36 (legal safety disclaimer) into a single flow. On entry, the guidance
 /// + disclaimer are read aloud via TTS (design intent); the user must press
 /// the confirm button to proceed to [CameraScreen].
@@ -173,10 +174,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  // Simplified stand-in for the imported design's chest-mount wear-angle
-  // line drawing — an icon-based diagram rather than a pixel-accurate
-  // recreation of the original SVG-style sketch, judged sufficient to
-  // convey "phone worn on a chest lanyard, angled slightly down".
+  // Simplified icon-based posture diagram (originally drawn for the chest
+  // mount; T217 2026-12-01 switched the copy to handheld) — conveys "phone
+  // upright at chest height, angled slightly down", which still fits.
   Widget _buildWearDiagram() {
     return Column(
       children: [

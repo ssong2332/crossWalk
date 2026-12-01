@@ -267,7 +267,8 @@ class AppStrings {
   // T182: 고른 프레임 합이 framePartSize(500)장을 넘을 때 보내기 위 안내.
   final String sharePickTooMany;
 
-  // T40: OnboardingScreen — integrates T19 (chest-mount posture guidance)
+  // T40: OnboardingScreen — integrates T19 (posture guidance; T217 2026-12-01:
+  // chest mount -> handheld, per the 12/01 user interview and user decision)
   // + T36 (first-launch legal safety disclaimer) into one first-run
   // screen. The disclaimer copy is a design draft, not legally reviewed —
   // see the "디자인 초안 문구 — 법률 검토 필요" comment on the Korean value
@@ -626,9 +627,10 @@ class AppStrings {
     sharePickTooMany: '한 번에 500장 이하로 보내세요',
     onboardingEyebrow: '시작하기 전에',
     onboardingTitle: '안전 이용 안내',
-    onboardingPostureHeading: '가슴거치 착용 방법',
-    onboardingPostureBody: '스마트폰을 목걸이형 거치대에 걸어 가슴 정면에 가깝게, 살짝 아래를 향하도록 착용하세요.',
-    onboardingPosturePlaceholder: '착용 각도 다이어그램',
+    onboardingPostureHeading: '손에 들고 사용하는 방법',
+    onboardingPostureBody: '스마트폰을 세로로 세워 한 손에 들고, 가슴 높이에서 걸어가는 방향을 향하게 하세요. '
+        '카메라가 살짝 아래를 비추면 횡단보도가 잘 보입니다.',
+    onboardingPosturePlaceholder: '들고 있는 자세 그림',
     onboardingDisclaimerHeading: '법적 고지',
     onboardingDisclaimerDraftBadge: '법률 검토 전 초안',
     // 디자인 초안 문구 — 법률 검토 필요. 사용자가 승인한 원문 그대로 사용 (docs/Tasks.md T40).
@@ -826,11 +828,12 @@ class AppStrings {
     sharePickTooMany: 'Send 500 frames or fewer at a time',
     onboardingEyebrow: 'Before you start',
     onboardingTitle: 'Safety Guide',
-    onboardingPostureHeading: 'How to Wear the Chest Mount',
+    onboardingPostureHeading: 'How to Hold the Phone',
     onboardingPostureBody:
-        'Clip your phone to the neck-worn chest mount, facing forward and '
-        'tilted slightly downward.',
-    onboardingPosturePlaceholder: 'Wear-angle diagram',
+        'Hold the phone upright in one hand at chest height, facing the '
+        'direction you walk. Tilt the camera slightly down so it can see the '
+        'crosswalk.',
+    onboardingPosturePlaceholder: 'Holding-posture diagram',
     onboardingDisclaimerHeading: 'Legal Notice',
     onboardingDisclaimerDraftBadge: 'Draft — pending legal review',
     // Design-draft copy — pending legal review. Naturally-written English
