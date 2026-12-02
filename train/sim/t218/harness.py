@@ -24,6 +24,7 @@ import math
 import os
 import random
 import re
+import select
 import socket
 import struct
 import subprocess
@@ -358,18 +359,25 @@ def geo_fix(origin, x, y):
                    capture_output=True, timeout=5)
 
 
-def run_session(conn, player, renderer, fps, seconds, out=None, geo_origin=None, clock=time.monotonic):
-    """한 연결 동안 고리를 돈다. 돌려줌: 보낸 프레임 수, 받은 사건 수."""
+def run_session(conn, player, renderer, fps, seconds, out=None, geo_origin=None, clock=time.monotonic,
+                start_on_cls=False, stats=None):
+    """한 연결 동안 고리를 돈다. 돌려줌: 보낸 프레임 수, 받은 사건 수.
+    start_on_cls: 앱의 첫 `cls`(판정 시작)가 올 때까지 플레이어 시계를 멈춘다(모델 로드가 느린 에뮬레이터용).
+    stats: dict를 주면 'dropped'(앱이 못 따라와 건너뛴 프레임)·'walk_t'(플레이어 시계)를 채운다."""
     conn.settimeout(0.0)
     reader = MessageReader()
     t0 = clock()
     last = 0.0
     sent = got = 0
     next_geo = 0.0
+    stats = stats if stats is not None else {}
+    stats.setdefault('dropped', 0)
+    walk0 = None if start_on_cls else 0.0  # 플레이어 시계가 시작된 시각(연결 기준)
     while True:
-        t = clock() - t0
-        if t > seconds or player.done:
+        tw = clock() - t0
+        if tw > seconds or player.done:
             break
+        t = 0.0 if walk0 is None else tw - walk0
         try:
             while True:
                 chunk = conn.recv(65536)
@@ -383,31 +391,40 @@ def run_session(conn, player, renderer, fps, seconds, out=None, geo_origin=None,
                     except ValueError:
                         continue
                     got += 1
+                    if walk0 is None and ev.get('ev') == 'cls':
+                        walk0, t = tw, 0.0
                     player.on_event(ev, t)
-                    if out and ev.get('ev') in ('alert', 'say', 'say.end', 'cls', 'vib'):
+                    if out and ev.get('ev') in ('alert', 'say', 'say.end', 'cls', 'vib', 'camera', 'model', 'error'):
                         out.write(json.dumps({'t': round(t, 3), 'app': ev}, ensure_ascii=False) + '\n')
         except (BlockingIOError, socket.timeout):
             pass
         except OSError:
             return sent, got
-        player.step(t, t - last)
-        last = t
+        if walk0 is not None:
+            player.step(t, t - last)
+            last = t
         x, y, yaw, pitch = player.camera(t)
         gid, i420 = renderer.frame(x, y, yaw, pitch)
-        conn.settimeout(5.0)
-        try:
-            conn.sendall(encode_frame(int(time.time() * 1000), renderer.out_w, renderer.out_h, i420))
-        except OSError:
-            return sent, got
-        conn.settimeout(0.0)
-        sent += 1
+        # 앱이 못 따라오면(소켓 버퍼가 안 비면) 이 프레임은 건너뛴다 — 최신 프레임만 의미가 있다(설계 §3).
+        if select.select([], [conn], [], 0)[1]:
+            conn.settimeout(30.0)  # 쓰기 시작한 메시지는 끝까지 보낸다(중간에 끊으면 형식이 깨짐)
+            try:
+                conn.sendall(encode_frame(int(time.time() * 1000), renderer.out_w, renderer.out_h, i420))
+            except OSError:
+                return sent, got
+            conn.settimeout(0.0)
+            sent += 1
+        else:
+            stats['dropped'] += 1
+        stats['walk_t'] = t
         if out:
             out.write(json.dumps({'t': round(t, 3), 'x': round(player.x, 3), 'y': round(player.y, 3),
-                                  'heading': round(player.heading, 2), 'yaw': round(yaw, 2), 'grid': gid}) + '\n')
+                                  'heading': round(player.heading, 2), 'yaw': round(yaw, 2), 'grid': gid,
+                                  'walking': walk0 is not None}) + '\n')
         if geo_origin and t >= next_geo:
             geo_fix(geo_origin, player.x, player.y)
             next_geo = t + 1.0
-        wait = (sent / fps) - (clock() - t0)
+        wait = ((sent + stats['dropped']) / fps) - (clock() - t0)
         if wait > 0:
             time.sleep(wait)
     return sent, got
@@ -423,18 +440,31 @@ def serve(args):
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(('127.0.0.1', args.port))
     srv.listen(1)
+    srv.settimeout(1.0)
     print('대기: 127.0.0.1:%d (격자 %d점, 이탈 쪽 %+d)' % (args.port, len(grid), player.drift_side), flush=True)
-    conn, addr = srv.accept()
-    print('앱 접속:', addr, flush=True)
+    sent = got = 0
+    stats = {}
+    end = time.monotonic() + args.seconds
     with open(args.out, 'w', encoding='utf-8') as out:
         out.write(json.dumps({'start': True, 'seed': args.seed, 'params': params.__dict__}, default=str) + '\n')
-        sent, got = run_session(conn, player, renderer, args.fps, args.seconds, out, origin)
+        # 앱이 끊었다가 다시 접속하면(재시작·재개) 같은 플레이어로 이어 간다.
+        while time.monotonic() < end and not player.done:
+            try:
+                conn, addr = srv.accept()
+            except socket.timeout:
+                continue
+            print('앱 접속:', addr, flush=True)
+            s1, g1 = run_session(conn, player, renderer, args.fps, end - time.monotonic(), out, origin,
+                                 start_on_cls=not args.no_wait_cls, stats=stats)
+            conn.close()
+            sent, got = sent + s1, got + g1
+            print('연결 끝: 프레임 %d장, 사건 %d건, 건너뛴 프레임 누적 %d' % (s1, g1, stats['dropped']), flush=True)
         for row in player.log:
             out.write(json.dumps({'player': row}) + '\n')
-    conn.close()
     srv.close()
-    print('끝: 프레임 %d장 보냄, 사건 %d건 받음, 플레이어 x=%.2f y=%.2f heading=%.1f, 반응 %d건'
-          % (sent, got, player.x, player.y, player.heading, sum('turned' in r for r in player.log)), flush=True)
+    print('끝: 프레임 %d장 보냄(건너뜀 %d), 사건 %d건 받음, 플레이어 x=%.2f y=%.2f heading=%.1f, 반응 %d건'
+          % (sent, stats.get('dropped', 0), got, player.x, player.y, player.heading,
+             sum('turned' in r for r in player.log)), flush=True)
 
 
 # ---------------------------------------------------------------- 자체 검증
@@ -596,6 +626,7 @@ def main():
     ap.add_argument('--wait', type=float, default=0.0)
     ap.add_argument('--geo', help='위도,경도 — 주면 1초마다 adb emu geo fix')
     ap.add_argument('--out', default='harness_truth.jsonl')
+    ap.add_argument('--no-wait-cls', action='store_true', help='앱 첫 cls를 기다리지 않고 바로 걷기 시작')
     a = ap.parse_args()
     if a.selftest:
         selftest()
