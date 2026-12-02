@@ -233,28 +233,43 @@ class WalkInfoService {
   NavGuide? get nav => _nav;
   String? get destName => _dest?.name;
 
+  /// T220(시뮬레이터 PR1): 덮어쓰기 자리. 배포 빌드에서는 항상 null(값은 시뮬레이터
+  /// 진입점만 넣는다). 위치: null이 아니면 Geolocator 대신 이 스트림을 듣는다.
+  static Stream<Position> Function()? debugPositionSource;
+
+  /// HTTP: null이 아니면 [_getJson]·[_postForm]이 망 대신 이것을 부른다.
+  /// shortcut: POST 본문(form)은 넘기지 않는다, 본문별 응답이 필요해지면 인자를 늘린다.
+  static Future<Map<String, dynamic>> Function(
+      Uri uri, Map<String, String> headers)? debugHttpGet;
+
   static bool get keysReady =>
       kTmapKey.isNotEmpty && kDataGoKrKey.isNotEmpty;
 
   /// 켠다. 실패하면 이유(화면 표시용), 성공하면 null.
   Future<String?> start(FeedbackService feedback) async {
     if (running) return null;
-    if (!keysReady) return 'no_key';
-    if (!await Geolocator.isLocationServiceEnabled()) return 'location_off';
-    var p = await Geolocator.checkPermission();
-    if (p == LocationPermission.denied) {
-      p = await Geolocator.requestPermission();
-    }
-    if (p == LocationPermission.denied ||
-        p == LocationPermission.deniedForever) {
-      return 'permission';
+    // T220: 위치·HTTP를 둘 다 덮어쓰면 실제 GPS·키를 쓰지 않으므로 키·권한 확인을 건너뛴다.
+    final fakeIo = debugPositionSource != null && debugHttpGet != null;
+    if (!fakeIo) {
+      if (!keysReady) return 'no_key';
+      if (!await Geolocator.isLocationServiceEnabled()) return 'location_off';
+      var p = await Geolocator.checkPermission();
+      if (p == LocationPermission.denied) {
+        p = await Geolocator.requestPermission();
+      }
+      if (p == LocationPermission.denied ||
+          p == LocationPermission.deniedForever) {
+        return 'permission';
+      }
     }
     _feedback = feedback;
     feedback.approachInfo = () => approachInfo(feedback.language);
-    _sub = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.best, distanceFilter: 3),
-    ).listen(_onPosition, onError: (Object e) {
+    _sub = (debugPositionSource?.call() ??
+            Geolocator.getPositionStream(
+              locationSettings: const LocationSettings(
+                  accuracy: LocationAccuracy.best, distanceFilter: 3),
+            ))
+        .listen(_onPosition, onError: (Object e) {
       EventLog.instance.log('walk.error', {'where': 'gps', 'e': '$e'});
     });
     EventLog.instance.log('walk.start', const {});
@@ -526,6 +541,8 @@ class WalkInfoService {
 
   static Future<Map<String, dynamic>> _getJson(Uri uri,
       {Map<String, String> headers = const {}}) async {
+    final fake = debugHttpGet;
+    if (fake != null) return fake(uri, headers);
     final c = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
       final req = await c.getUrl(uri);
@@ -540,6 +557,8 @@ class WalkInfoService {
   static Future<Map<String, dynamic>> _postForm(
       Uri uri, Map<String, String> form,
       {Map<String, String> headers = const {}}) async {
+    final fake = debugHttpGet;
+    if (fake != null) return fake(uri, headers);
     final c = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
       final req = await c.postUrl(uri);

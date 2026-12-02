@@ -121,6 +121,10 @@ class CameraScreen extends StatefulWidget {
   final AppLanguage? initialLanguage;
   final FeedbackService? feedback;
 
+  /// T220(시뮬레이터 PR1): null이 아니면 카메라를 열지 않고 이 스트림의 프레임을
+  /// `_onFrame`에 넣는다. 배포 빌드에서는 항상 null(값은 시뮬레이터 진입점만 넣는다).
+  static Stream<CameraImage> Function()? debugFrameSource;
+
   @override
   State<CameraScreen> createState() => _CameraScreenState();
 }
@@ -128,6 +132,8 @@ class CameraScreen extends StatefulWidget {
 class _CameraScreenState extends State<CameraScreen>
     with WidgetsBindingObserver, TickerProviderStateMixin {
   CameraController? _controller;
+  // T220: [CameraScreen.debugFrameSource] 구독(그때는 _controller가 null).
+  StreamSubscription<CameraImage>? _debugFrameSub;
   Future<void>? _closingController;
   final Classifier _classifier = Classifier();
   // T70: 학습된 각도 회귀 모델. 분류기와 별도 세션이며, 횡단보도가
@@ -427,6 +433,16 @@ class _CameraScreenState extends State<CameraScreen>
         }
 
         setState(() => _statusLabel = _strings.connectingCamera);
+        final debugSource = CameraScreen.debugFrameSource;
+        if (debugSource != null) {
+          // 재개 때 다시 들어오므로 이전 구독을 먼저 끊는다(이중 구독 방지).
+          await _debugFrameSub?.cancel();
+          if (!mounted) return;
+          _debugFrameSub = debugSource().listen(_onFrame);
+          EventLog.instance.log('camera', {'ok': true, 'debug': true});
+          setState(() => _statusLabel = _strings.detecting);
+          return;
+        }
         final cameras = await availableCameras();
         if (!mounted) return;
         if (cameras.isEmpty) {
@@ -1731,6 +1747,9 @@ class _CameraScreenState extends State<CameraScreen>
         // 감사 4: 재개 때 _initCamera가 이 닫기를 기다린 뒤 새로 연다.
         _closingController = _controller!.dispose();
       }
+      // T220: 실제 카메라처럼 멈췄다가 재개 때 _initCamera가 다시 구독한다.
+      _debugFrameSub?.cancel();
+      _debugFrameSub = null;
     } else if (state == AppLifecycleState.resumed) {
       _initCamera();
     }
@@ -1752,6 +1771,7 @@ class _CameraScreenState extends State<CameraScreen>
     _pulseController.dispose();
     _flowController.dispose();
     _controller?.dispose();
+    _debugFrameSub?.cancel();
     _classifier.dispose();
     _angleEstimator.dispose();
     _positionEstimator.dispose();
@@ -1776,7 +1796,9 @@ class _CameraScreenState extends State<CameraScreen>
   // 조용히 깨지는 구조였다. 지금은 분류 라벨(`_guidanceLabel`)을 직접 쓴다.
 
   bool get _isLoading =>
-      !_hasError && (_controller == null || !_controller!.value.isInitialized);
+      !_hasError &&
+      _debugFrameSub == null &&
+      (_controller == null || !_controller!.value.isInitialized);
 
   /// T106: 기록 파일을 안드로이드 공유 창으로 넘긴다(Q2). 성공이면 null,
   /// 아니면 설정 화면이 띄울 안내 문구. T135: 파일을 골라서 보낸다.
