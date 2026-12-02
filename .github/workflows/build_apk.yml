@@ -57,6 +57,24 @@ jobs:
         working-directory: crosswalk_app
         run: flutter test
 
+      # T220: 시뮬레이터 빌드 양성 대조 — 아래 '배포 APK 시뮬레이터 코드 검사'가 실제로
+      # 시뮬레이터 클래스 이름을 잡는지 확인한다. 가짜 키만 넣는다(저장소 비밀값을 넘기지 않음).
+      # 결과 APK는 바로 지워 배포 빌드·서명·업로드와 섞이지 않게 한다.
+      - name: 시뮬레이터 빌드 양성 대조
+        working-directory: crosswalk_app
+        run: |
+          flutter build apk --release -t lib/main_sim.dart --target-platform android-arm64             --dart-define=TMAP_KEY=sim --dart-define=DATA_GO_KR_KEY=sim
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          LIBS=$(unzip -l "$APK" | grep -c 'lib/.*/libapp.so' || true)
+          N=$(unzip -p "$APK" 'lib/*/libapp.so' | strings | grep -c SimFrameServer || true)
+          echo "시뮬레이터 APK libapp.so ${LIBS}개, SimFrameServer ${N}건"
+          rm -f "$APK" "$APK.sha1"
+          if [ "${LIBS:-0}" -lt 1 ] || [ "${N:-0}" -lt 1 ]; then
+            echo "::error::양성 대조 실패 — 문자열 검사가 시뮬레이터 클래스를 잡지 못함"
+            exit 1
+          fi
+          echo "✅ 양성 대조 통과"
+
       # T45: 커밋 SHA를 컴파일 타임 상수로 주입 — 설치된 APK가 어느 빌드인지
       # 기기(설정 화면)에서 확인할 수 있게 한다. Dart 쪽은
       # settings_screen.dart의 `String.fromEnvironment('BUILD_SHA', ...)`.
@@ -106,6 +124,23 @@ jobs:
 
           rm -f /tmp/release.jks "$APK_DIR/app-release-aligned.apk"
           echo "✅ APK 서명 완료"
+
+      # T220: 배포 APK(서명본 = 업로드되는 파일)에 시뮬레이터 코드가 없어야 한다.
+      - name: 배포 APK 시뮬레이터 코드 검사
+        run: |
+          APK=crosswalk_app/build/app/outputs/flutter-apk/app-release-signed.apk
+          LIBS=$(unzip -l "$APK" | grep -c 'lib/.*/libapp.so' || true)
+          N=$(unzip -p "$APK" 'lib/*/libapp.so' | strings | grep -c SimFrameServer || true)
+          echo "배포 APK libapp.so ${LIBS}개, SimFrameServer ${N}건"
+          if [ "${LIBS:-0}" -lt 1 ]; then
+            echo "::error::배포 APK에서 libapp.so를 찾지 못함 — 검사 불가"
+            exit 1
+          fi
+          if [ "${N:-0}" -ne 0 ]; then
+            echo "::error::배포 APK에 시뮬레이터 코드(SimFrameServer)가 들어 있음"
+            exit 1
+          fi
+          echo "✅ 배포 APK에 시뮬레이터 코드 없음"
 
       - name: APK 업로드 (Artifacts)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
