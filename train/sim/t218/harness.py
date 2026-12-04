@@ -243,6 +243,8 @@ class PlayerParams:
     shake_deg: float = 2.0           # 손떨림 ±1~3° [추정]
     shake_hz: float = 2.5            # 1~4Hz [추정]
     wait_s: float = 0.0              # 연석에서 서 있는 시간(10~90s) [추정]
+    settle_s: float = 3.0            # 한쪽으로 튼 뒤 같은 쪽 신호를 다시 받기까지(s) [제안]
+    heading_max: float = 60.0        # 건너는 방향에서 최대 ±60°(가장 큰 반응 = 9시/3시 60°) [제안]
 
 
 @dataclass
@@ -256,7 +258,8 @@ class Player:
     done: bool = False
     pending: dict = None             # 말 끝을 기다리는 교정
     scheduled: list = field(default_factory=list)  # (시각, 각도 변화, 이유)
-    last_turn: float = 0.0
+    episode_turn: float = 0.0        # 지난 '직진하세요' 뒤 같은 쪽으로 튼 합(되돌릴 양)
+    last_turn_at: dict = field(default_factory=dict)  # 방향 부호(+1/-1) → 마지막으로 그쪽으로 튼 시각
     log: list = field(default_factory=list)
 
     def __post_init__(self):
@@ -274,11 +277,27 @@ class Player:
         # cls = 치우친 쪽. left로 벗어남 → 오른쪽(-)으로 고친다.
         return -mag if cls == 'left' else mag
 
+    def _busy(self, t, turn):
+        """이미 그쪽으로 고치는 중이면 True — 같은 신호를 다시 쌓지 않는다(T218 3회차: 판정마다
+        반복되는 진동 alert가 30°씩 쌓여 86°). 그쪽 반응이 예약돼 있거나 말 끝을 기다리는 중이거나,
+        그쪽으로 튼 지 settle_s가 안 지났으면 바쁨."""
+        sgn = 1 if turn > 0 else -1
+        if any((s[1] > 0) == (turn > 0) and s[2] != 'recover' for s in self.scheduled):
+            return True
+        if self.pending and (self.pending['turn'] > 0) == (turn > 0):
+            return True
+        last = self.last_turn_at.get(sgn)
+        return last is not None and t - last < self.p.settle_s
+
     def on_event(self, ev, t):
         name = ev.get('ev')
         if name == 'alert':
             if ev.get('recover'):
-                self._schedule(t, -self.last_turn, 'recover')  # 직진하세요 → 방금 튼 만큼 되돌림 [추정]
+                # 직진하세요 → 하려던 교정은 버리고, 이번에 튼 만큼 되돌린다 [추정]
+                # (4회차: 묵은 vib_nosay가 직진 안내 뒤에 다시 돌렸다).
+                self.pending = None
+                self.scheduled = [s for s in self.scheduled if s[2] == 'recover']
+                self._schedule(t, -self.episode_turn, 'recover')
                 return
             cls = ev.get('cls')
             if cls not in ('left', 'right'):
@@ -287,37 +306,58 @@ class Player:
             kind = self.phrases.get(msg) if msg else None
             if ev.get('edge'):
                 kind = 'strong'
+            turn = self._turn_for(cls, kind or 'mild')
+            if self._busy(t, turn):
+                self.log.append({'t': round(t, 3), 'ignored': cls, 'msg': msg, 'why': 'busy'})
+                return
             if msg:
-                self.pending = {'turn': self._turn_for(cls, kind or 'mild'), 'text': msg,
-                                'vib': bool(ev.get('vib')), 'at': t, 'why': kind or 'mild'}
+                self.pending = {'turn': turn, 'text': msg, 'vib': bool(ev.get('vib')), 'at': t,
+                                'why': kind or 'mild'}
             elif ev.get('vib') and self.rng.random() < self.p.vib_only_p:
                 self._schedule(t, self._turn_for(cls, 'mild'), 'vib')
         elif name == 'say.end' and self.pending and ev.get('text') == self.pending['text']:
             pd, self.pending = self.pending, None
             self._schedule(t, pd['turn'], pd['why'])
+        elif (name == 'say' and ev.get('act') == 'drop' and self.pending
+              and ev.get('text') == self.pending['text']):
+            self._say_lost(t)  # 앱이 말을 버림 → 들은 것은 진동뿐
+
+    def _say_lost(self, t):
+        pd, self.pending = self.pending, None
+        if pd['vib'] and not self._busy(t, pd['turn']) and self.rng.random() < self.p.vib_only_p:
+            self._schedule(t, pd['turn'], 'vib_nosay')
 
     def _schedule(self, t, turn, why):
         at = t + self.rng.uniform(*self.p.think)
         self.scheduled.append((at, turn, why))
         self.log.append({'t': round(t, 3), 'plan': why, 'turn': turn, 'at': round(at, 3)})
 
+    def _clamp(self):
+        m = self.p.heading_max
+        self.heading = max(-m, min(m, self.heading))
+
     def step(self, t, dt):
         if self.pending and t - self.pending['at'] > self.p.say_wait:
-            pd, self.pending = self.pending, None  # 말이 버려짐 → 진동만 들은 경우로
-            if pd['vib'] and self.rng.random() < self.p.vib_only_p:
-                self._schedule(t, pd['turn'], 'vib_nosay')
-        for item in [s for s in self.scheduled if s[0] <= t]:
+            self._say_lost(t)  # say.end가 안 옴 → 말이 버려진 것으로 본다
+        for item in sorted([s for s in self.scheduled if s[0] <= t]):
             self.scheduled.remove(item)
-            self.heading += item[1]
-            if item[2] != 'recover':
-                self.last_turn = item[1]
+            turn, why = item[1], item[2]
+            if why == 'recover':
+                self.episode_turn = 0.0
             else:
-                self.last_turn = 0.0
-            self.log.append({'t': round(t, 3), 'turned': item[1], 'why': item[2], 'heading': round(self.heading, 2)})
+                # 반대쪽으로 고치기 시작하면 새 묶음(되돌릴 양은 이번 쪽만).
+                if self.episode_turn and (self.episode_turn > 0) != (turn > 0):
+                    self.episode_turn = 0.0
+                self.episode_turn += turn
+                self.last_turn_at[1 if turn > 0 else -1] = t
+            self.heading += turn
+            self._clamp()
+            self.log.append({'t': round(t, 3), 'turned': turn, 'why': why, 'heading': round(self.heading, 2)})
         if self.done or t < self.p.wait_s:
             return
         ds = self.p.speed * dt
         self.heading += math.degrees(self.omega * ds)
+        self._clamp()
         h = math.radians(self.heading)
         self.x += ds * math.cos(h)
         self.y += ds * math.sin(h)
@@ -559,6 +599,63 @@ def selftest():
     q2.step(1.5, 0.1)
     q2.step(1.7, 0.1)
     ok(abs(q2.heading + 30) < 1e-9, 'say.end가 안 오면(버려진 말) 진동 반응으로')
+
+    # 6b 회귀 (T218 3회차 cw_run3.jsonl): 같은 이탈의 진동 alert가 판정마다 반복돼도 쌓지 않는다.
+    # 기록의 사건 순서 그대로(t초, 사건). 이전 규칙은 이 순서에서 +30°를 3번 쌓아 heading 86°였다.
+    run3 = [
+        (11.334, {'ev': 'alert', 'cls': 'front', 'msg': None, 'vib': False, 'recover': 'Go straight'}),
+        (12.535, {'ev': 'say', 'text': 'Move to the left', 'act': 'speakNow'}),
+        (12.535, {'ev': 'alert', 'cls': 'right', 'msg': 'Move to the left', 'vib': True}),
+        (13.445, {'ev': 'alert', 'cls': 'right', 'msg': None, 'vib': True}),
+        (15.563, {'ev': 'alert', 'cls': 'right', 'msg': None, 'vib': True}),
+        (17.602, {'ev': 'alert', 'cls': 'right', 'msg': None, 'vib': True}),
+        (19.093, {'ev': 'say', 'text': 'Move to the left', 'act': 'drop'}),
+        (19.093, {'ev': 'alert', 'cls': 'right', 'msg': 'Move to the left', 'vib': True}),
+        (21.348, {'ev': 'say', 'text': 'Move to the right', 'act': 'speakNow'}),
+        (21.348, {'ev': 'alert', 'cls': 'left', 'msg': 'Move to the right', 'vib': True}),
+        (34.107, {'ev': 'say.end', 'text': 'Move to the left'}),
+        (44.831, {'ev': 'say.end', 'text': 'Move to the right'}),
+    ]
+    worst, most_left = 0.0, 0
+    for seed in range(50):
+        pl3 = Player(PlayerParams(speed=0.3, sway_m=0, sway_deg=0, shake_deg=0), seed=seed)
+        pl3.x = -3.0
+        evs = list(run3)
+        tt = 0.0
+        while tt < 60.0:
+            while evs and evs[0][0] <= tt:
+                pl3.on_event(evs.pop(0)[1], tt)
+            pl3.step(tt, 0.1)
+            worst = max(worst, abs(pl3.heading))
+            tt += 0.1
+        most_left = max(most_left, sum(1 for r in pl3.log if r.get('turned', 0) > 0 and r['why'] != 'recover'))
+    ok(worst <= 60.0 + 1e-9, '3회차 사건 재생(씨앗 50개): 최대 |heading| %.1f° ≤ 60° (이전 86°)' % worst)
+    ok(most_left <= 1, '3회차: 같은 오른쪽 이탈에 왼쪽 반응은 씨앗마다 최대 %d번 (이전 3번)' % most_left)
+
+    # 6c 직진 안내가 오면 기다리던 교정(묵은 vib_nosay)은 버린다 (4회차 t=16.4)
+    q3 = Player(PlayerParams(vib_only_p=1.0, think=(0.1, 0.1), say_wait=2.0, speed=0), seed=1)
+    q3.on_event({'ev': 'alert', 'cls': 'right', 'msg': '10시 방향으로 가세요', 'vib': True}, 0)
+    q3.on_event({'ev': 'alert', 'cls': 'front', 'recover': '직진하세요'}, 1.0)
+    for k in range(1, 60):
+        q3.step(k * 0.1, 0.1)
+    ok(abs(q3.heading) < 1e-9 and not any(r.get('why') == 'vib_nosay' for r in q3.log),
+       '직진하세요 뒤에는 기다리던 교정이 돌지 않음')
+
+    # 6d 상한: 같은 쪽 강한 안내가 settle_s 넘게 띄엄띄엄 와도 ±60° 안
+    q4 = Player(PlayerParams(think=(0.1, 0.1), speed=0), seed=1)
+    for k in range(4):
+        t4 = k * 5.0
+        q4.on_event({'ev': 'alert', 'cls': 'right', 'msg': '즉시 9시 방향으로 가세요', 'vib': True}, t4)
+        q4.on_event({'ev': 'say.end', 'text': '즉시 9시 방향으로 가세요'}, t4 + 0.5)
+        q4.step(t4 + 1.0, 0.0)
+    ok(abs(q4.heading - 60.0) < 1e-9, '같은 쪽 9시 안내 4번 → heading 상한 60°에서 멈춤')
+
+    # 6e 앱이 말을 버리면(say act=drop) 4초를 기다리지 않고 바로 진동 반응으로
+    q5 = Player(PlayerParams(vib_only_p=1.0, think=(0.1, 0.1), speed=0), seed=1)
+    q5.on_event({'ev': 'alert', 'cls': 'left', 'msg': '2시 방향으로 가세요', 'vib': True}, 0)
+    q5.on_event({'ev': 'say', 'text': '2시 방향으로 가세요', 'act': 'drop'}, 0.2)
+    q5.step(0.4, 0.0)
+    ok(abs(q5.heading + 30) < 1e-9, '말이 버려지면(say drop) 곧바로 진동 반응 → 오른쪽 30°')
 
     # 7 왕복: 가짜 앱 클라이언트 ↔ run_session
     grid = [GridPoint('g0', (-0.4, 0, 1.1), faces), GridPoint('g1', (2.0, 0, 1.1),
