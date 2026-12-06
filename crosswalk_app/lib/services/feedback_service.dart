@@ -996,6 +996,8 @@ class FeedbackService {
     if (stillness.isSettledAt(now)) {
       EventLog.instance
           .log('say.cancel', {'text': message, 'why': 'still_edge'});
+      // 감사 12/06 4번: 말하지 않았으니 "이미 끝에 닿음"으로 두지 않는다 — 걷기 시작하면 말한다.
+      _lastEdgeTurned = false;
       return null;
     }
     _lastEdgeTurnedAt = now;
@@ -1221,7 +1223,11 @@ class FeedbackService {
       // T124: 빠른 상승 문장이면 요청한 속도.
       if (rate != null) 'rate': rate,
     });
-    if (action == SpeechAction.drop) return;
+    if (action == SpeechAction.drop) {
+      // "차도입니다" 재생 중이라 밀린 이탈 경고.
+      if (why == 'busy_p0') _forgetUnsaidDeviation(rank);
+      return;
+    }
     if (action == SpeechAction.queue) {
       // 재생 중인 것이 없으면(최소 간격 대기) 간격이 끝나는 시각에 꺼낸다.
       // 재생 중이면 그 발화가 끝날 때 finally에서 꺼낸다.
@@ -1374,6 +1380,12 @@ class FeedbackService {
     }
   }
 
+  /// 감사 12/06 3번: 이탈 경고를 결국 말하지 않았으면 같은 방향 6초 묶음을 잡지 않게
+  /// 마지막 경고 시각을 푼다(진동은 이미 나갔다).
+  void _forgetUnsaidDeviation(P0Rank rank) {
+    if (rank == P0Rank.deviation) _lastAlertTime = null;
+  }
+
   /// T131: 기다리게 한 P0를 내보낸다. 기다리는 사이 분류 상태가 바뀌었으면
   /// (예: left 경고를 기다리는데 front로 돌아옴) 늦은 경고라 말하지 않는다
   /// (`say.cancel` why=state).
@@ -1385,6 +1397,7 @@ class FeedbackService {
     if (held == null) return;
     if ((_lastRawClass ?? '') != _insertHeldClass) {
       EventLog.instance.log('say.cancel', {'text': held, 'why': 'state'});
+      _forgetUnsaidDeviation(_insertHeldRank);
       return;
     }
     unawaited(_speak(held,
