@@ -399,7 +399,7 @@ class WalkInfoService {
           {'area': area, 'std': _std.length, 'signlamp': _signlamp.length});
     } catch (e) {
       _area = null;
-      EventLog.instance.log('walk.error', {'where': 'area', 'e': '$e'});
+      EventLog.instance.log('walk.error', {'where': 'area', 'e': '${e.runtimeType}'});
     }
   }
 
@@ -483,7 +483,7 @@ class WalkInfoService {
       if (out.isEmpty) return (places: const <Place>[], why: 'no_place');
       return (places: orderPlaces(out), why: null);
     } catch (e) {
-      EventLog.instance.log('walk.error', {'where': 'poi', 'e': '$e'});
+      EventLog.instance.log('walk.error', {'where': 'poi', 'e': '${e.runtimeType}'});
       return (places: const <Place>[], why: 'network');
     }
   }
@@ -527,7 +527,7 @@ class WalkInfoService {
       _publish();
       return null;
     } catch (e) {
-      EventLog.instance.log('walk.error', {'where': 'route', 'e': '$e'});
+      EventLog.instance.log('walk.error', {'where': 'route', 'e': '${e.runtimeType}'});
       return 'network';
     }
   }

@@ -1797,6 +1797,20 @@ void main() {
       expect(stillEdgeCancels(), hasLength(1));
     });
 
+    test('감사 12/06 4번: 끝에서 서 있다가 그대로 걷기 시작하면 끝 문구를 말한다', () {
+      EventLog.instance.clearForTest();
+      final s = FeedbackService();
+      stand(s, 0, 30000);
+      expect(reenter(s, 30000, 'left'), isNull);
+      walk(s, 30066, 34000);
+      expect(s.isStillAt(at(34000)), isFalse);
+      // 끝을 벗어나지 않고 front·끝 그대로 — 전에는 "이미 말함"으로 남아 끝내 침묵.
+      expect(
+          s.decideEdgeTurnedMessage('front', at(34000),
+              atEdge: true, edgeSteerClass: 'left'),
+          '왼쪽 끝입니다');
+    });
+
     test('T207: 걷는 중엔 말하고 정지 뒤에는 말하지 않는다', () {
       EventLog.instance.clearForTest();
       final s = FeedbackService();
@@ -3678,6 +3692,28 @@ void main() {
       expect(fake.speaking, ko.surfaceRoadMessage);
       expect(logged('say').where((m) => m['why'] == 'p0_cut'), isEmpty);
       expect(s.audioPolicy.pendingMessage, ko.enteredCrosswalkMessage);
+      await tester.pump(const Duration(seconds: 5));
+      await _disposeIn(tester, s);
+    });
+
+    testWidgets('감사 12/06 3번: 차도 경고에 밀린 이탈 경고는 같은 방향 묶음을 잡지 않는다',
+        (tester) async {
+      EventLog.instance.clearForTest();
+      final fake = install();
+      final s = FeedbackService();
+      await s.sayRoad(ko.surfaceRoadMessage, 125);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(fake.speaking, ko.surfaceRoadMessage);
+      await s.alert('left', 0.9, angleDegrees: mild); // 차도 재생 중 — 밀림
+      expect(
+          logged('say').where((m) => m['text'] == leftMild).single['why'],
+          'busy_p0');
+      await tester.pump(const Duration(milliseconds: 1500)); // 차도 끝
+      expect(fake.speaking, isNull);
+      await s.alert('left', 0.9, angleDegrees: mild); // 6초 안, 같은 방향
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(fake.speaking, leftMild, reason: '말하지 않은 경고로 묶지 않는다');
+      expect(logged('say.cancel').where((m) => m['why'] == 'same_dir'), isEmpty);
       await tester.pump(const Duration(seconds: 5));
       await _disposeIn(tester, s);
     });

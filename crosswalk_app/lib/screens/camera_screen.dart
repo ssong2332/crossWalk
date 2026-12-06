@@ -344,6 +344,9 @@ class _CameraScreenState extends State<CameraScreen>
       _positionSmoother.reset();
       _edgeSide = 0;
       _stillOpposite.reset();
+      // 감사 12/06 2번: 설정 복귀(_resumeAfterSettings)처럼 직전 상태도 비운다 —
+      // 남아 있으면 재개 직후 첫 판정이 "횡단 중 유지"로 걸려 안내가 늦다.
+      _guidanceLabel = unjudgedGuidanceLabel;
 
       setState(() {
         _hasError = false;
