@@ -224,6 +224,8 @@ class WalkInfoService {
   final _offRoute = OffRouteDetector();
   RerouteLimiter _limiter = RerouteLimiter();
   bool _rerouting = false;
+  // 감사 12/06 5번: 경로 요청 번호. 요청·안내 끝마다 올려, 늦게 온 옛 응답은 버린다.
+  int _routeGen = 0;
   double? _heading;
 
   /// T204: 카메라 화면 미니맵이 듣는다(RouteOverlay).
@@ -282,6 +284,8 @@ class WalkInfoService {
     _feedback?.approachInfo = null;
     _feedback = null;
     stopRoute();
+    // 감사 12/06 8번: 다시 켰을 때 옛 위치로 검색·경로를 잡지 않게.
+    _last = null;
     EventLog.instance.log('walk.stop', const {});
   }
 
@@ -352,9 +356,17 @@ class WalkInfoService {
 
   Future<void> _reroute(({double lat, double lon, String name}) dest) async {
     _rerouting = true;
-    final why = await _routeTo(dest);
-    _rerouting = false;
-    EventLog.instance.log('walk.reroute', {'ok': why == null});
+    try {
+      final why = await _routeTo(dest);
+      EventLog.instance.log('walk.reroute', {'ok': why == null});
+      // 감사 12/06 7번: 실패를 말로 알린다(그사이 안내를 껐으면 조용히).
+      final fb = _feedback;
+      if (why != null && why != 'stale' && fb != null) {
+        unawaited(fb.announceRoute(rerouteFailedMessage(fb.language)));
+      }
+    } finally {
+      _rerouting = false;
+    }
   }
 
   /// 판정표 1·2행: 표준데이터 30m 안 -> 없으면 Signlamp 30m 안 -> 없으면 침묵.
@@ -499,6 +511,7 @@ class WalkInfoService {
   Future<String?> _routeTo(({double lat, double lon, String name}) dest) async {
     final pos = _last;
     if (pos == null) return 'no_position';
+    final gen = ++_routeGen;
     try {
       final geo = await _postForm(
           Uri.https('apis.openapi.sk.com', '/tmap/routes/pedestrian',
@@ -514,6 +527,8 @@ class WalkInfoService {
             'searchOption': '30',
           },
           headers: {'appKey': kTmapKey});
+      // 기다리는 사이 안내를 끝냈거나 새 경로를 요청했다.
+      if (gen != _routeGen) return 'stale';
       final g = RouteGeometry.fromTmap(geo);
       if (g.pts.length < 2) return 'network';
       _dest = dest;
@@ -533,11 +548,15 @@ class WalkInfoService {
   }
 
   void stopRoute() {
+    _routeGen++;
     _nav = null;
     _dest = null;
     _heading = null;
     view.value = null;
   }
+
+  // 감사 12/06 6번: 연결 뒤 응답 머리를 기다리는 단계에도 시간 제한(망이 멈추면 재탐색이 영영 안 풀림).
+  static const _responseTimeout = Duration(seconds: 20);
 
   static Future<Map<String, dynamic>> _getJson(Uri uri,
       {Map<String, String> headers = const {}}) async {
@@ -548,7 +567,7 @@ class WalkInfoService {
       final req = await c.getUrl(uri);
       headers.forEach(req.headers.set);
       req.headers.set('Accept', 'application/json');
-      return _readJson(await req.close());
+      return _readJson(await req.close().timeout(_responseTimeout));
     } finally {
       c.close();
     }
@@ -567,7 +586,7 @@ class WalkInfoService {
       req.headers.contentType =
           ContentType('application', 'x-www-form-urlencoded', charset: 'utf-8');
       req.write(Uri(queryParameters: form).query);
-      return _readJson(await req.close());
+      return _readJson(await req.close().timeout(_responseTimeout));
     } finally {
       c.close();
     }

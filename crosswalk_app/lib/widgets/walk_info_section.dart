@@ -80,7 +80,8 @@ class _WalkInfoSectionState extends State<WalkInfoSection> {
     await _flight.run(() async {
       setState(() {});
       final why = await _svc.startRouteTo(p);
-      if (!mounted) return;
+      // 기다리는 사이 안내를 끝냈다 — 실패가 아니므로 말하지 않는다.
+      if (!mounted || why == 'stale') return;
       final geo = _svc.nav?.geo;
       final m = geo == null ? 0 : (geo.length / 10).round() * 10;
       final msg = why != null
