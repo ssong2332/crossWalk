@@ -175,6 +175,10 @@ String offRouteMessage(AppLanguage lang) => lang == AppLanguage.ko
     ? '경로를 벗어났습니다. 다시 찾습니다'
     : 'Off route. Finding a new route';
 
+String rerouteFailedMessage(AppLanguage lang) => lang == AppLanguage.ko
+    ? '새 경로를 찾지 못했습니다'
+    : 'Could not find a new route';
+
 /// 진행 거리로 안내 문장을 정한다. 같은 지점의 예고·지점 안내는 한 번씩.
 class NavGuide {
   final RouteGeometry geo;
