@@ -1,97 +1,90 @@
 # crosswalk_app — 횡단보도 이탈 감지 (Crosswalk Deviation Detection)
 
-On-device (offline) mobile app that warns a visually impaired user in real time, via voice + vibration, when they drift left/right off a crosswalk while crossing.
-Source: `docs/PRD.md` Goal (evidence: `crosswalk_app/pubspec.yaml:2`, `crosswalk_app/lib/services/feedback_service.dart:30-38`).
+시각장애인이 횡단보도를 건널 때 폰 카메라로 줄무늬를 보고, 좌우로 벗어나면 음성과 진동으로 바로 알려 주는 Flutter 앱입니다. 모델 추론은 기기 안에서 합니다. 네트워크는 사용자가 켠 "보행 정보"(TMAP·공공데이터)에서만 씁니다.
+근거: `crosswalk_app/pubspec.yaml:2`, `crosswalk_app/lib/services/walk_info.dart`
 
-## Status
+> 2026-12-07 갱신. 이전 판은 7월(T2) 기준이라 3클래스 모델·테스트 14개 등 오래된 내용이었습니다.
 
-Early-stage / not release-ready.
+## 상태 (master 기준)
 
-| Item | State | Detail |
+출시 전 단계입니다. 실기기 시험과 시뮬레이터 시험을 계속하고 있습니다.
+
+| 항목 | 상태 | 근거 |
 |---|---|---|
-| Core detection pipeline | Implemented | Camera stream → ONNX inference → smoothing → threshold → TTS/vibration alert (`docs/PRD.md` Features #1-9) |
-| Open product decisions | 14 unresolved | See `docs/PRD.md` "Open Questions" (platform, min OS, accuracy target, offline confirmation, accessibility standard, language, distribution, phone mounting, legal disclaimer, model provenance, performance targets, low-light scope, reassurance feedback, camera choice) |
-| Logits-vs-probability threshold defect (T21) | Fixed (unit-test level) | Model graph has no Softmax node (raw logits) but was compared against probability-scale thresholds 0.55/0.85 — fixed by adding a numerically-stable softmax before thresholding (`crosswalk_app/lib/services/classifier.dart:188-194`, commit `33786d7`). Verified only by unit tests (see `docs/Tasks.md` T9); real-camera/field detection-rate re-validation is still open (`docs/Tasks.md` T1, T12) |
-| Camera re-init re-entrancy (T23) | Fixed | `_initCamera()` could run concurrently via rapid resume/retry, racing two `CameraController`/ONNX sessions. Fixed with an `_isInitializing` guard (`crosswalk_app/lib/screens/camera_screen.dart:54-55,135-137`, commit `a9b77f4`) |
-| Native ONNX session/env leak (T24) | Fixed | `Classifier.init()` leaked `OrtSession`/`OrtEnv` on every re-init. Now releases the prior session first and inits the env only once per instance (`crosswalk_app/lib/services/classifier.dart:44-53,221-226`, commit `bc0bba8`) |
-| Stale TTS alert (T25) | Fixed | `FeedbackService.alert()` now stops any in-progress speech before speaking a new alert, preventing a stale left/right cue on iOS (`AVSpeechSynthesizer` queues by default) (`crosswalk_app/lib/services/feedback_service.dart:42-43`, commit `e5ca05f`) |
-| Model integrity check | Disabled | Bundled hash file is a placeholder; verification is skipped (`docs/PRD.md` Feature #12) — unchanged this session |
-| Automated tests | 14 tests, CI-verified | 7 `Classifier` tests (`crosswalk_app/test/classifier_test.dart`, T9, commit `eb688a7`) + 7 `FeedbackService` tests (`crosswalk_app/test/feedback_service_test.dart`, T10, commits `cf81a77`/`d61bfa6`). **CI is the only place any test in this repo has actually run** — local `flutter_tester.exe` is broken on the dev machine, so "tests pass" claims before a CI run are unverified (`docs/Tasks.md` T10 note; latest passing run: GitHub Actions run 29474000817, 14/14) |
+| 횡단 판정 | 6클래스 분류기(`none/approach/front/left/right/crossed`) + 각도 회귀 모델로 방향을 정함 | `crosswalk_app/assets/model/labels.json`, `lib/services/direction_resolver.dart` |
+| 보조 모델 | 좌우 위치 회귀, 노면 분할(점자블록·인도·차도·횡단보도) | `lib/services/position_estimator.dart`, `lib/services/surface_estimator.dart` |
+| 안내 | 음성 우선순위 정책, 진동 단계·반복 주기, 서 있음 감지로 대기 중 음성 억제 | `docs/AudioPolicy.md`, `lib/services/audio_policy.dart`, `vibration_level_dwell.dart`, `stillness_detector.dart` |
+| 화면 | 저시력용 큰 글씨 슬랩, 지면 화살표, 첫 실행 안내(손에 드는 자세·면책) | `lib/widgets/slab_guidance.dart`, `lib/services/ground_projection.dart`, `lib/screens/onboarding_screen.dart` |
+| 보행 정보 (기본 꺼짐) | 주변 횡단보도 신호등·음향신호기, TMAP 보행자 경로 턴 안내, 경로 미니맵 | `lib/services/walk_info.dart`, `route_nav.dart`, `lib/widgets/route_overlay.dart` |
+| BLE 좌우 진동 모듈 (개발 설정, 기본 꺼짐) | 앱 ↔ ESP32-C3 모듈 규약 v1 | `lib/services/vib_module.dart`, `hardware/vib_module/README.md`, `docs/T153_ble_vib.md` |
+| 사건 기록 | 판정·음성·진동을 JSON Lines로 폰에 저장(영상·위치는 남기지 않음), 설정에서 보내기 | `lib/services/event_log.dart`, `docs/EventLog.md` |
+| 시뮬레이터 진입점 | `lib/main_sim.dart` + `lib/sim/` — PC가 보낸 프레임을 받아 판정하고 사건을 PC로 올림. 배포 진입점은 이를 import하지 않음(테스트로 검사) | `lib/sim/frame_server.dart`, `test/sim_import_boundary_test.dart` |
+| 차량 접근 알림 | **앱에 없음** (분석·설계 단계) | `train/vehicle_t216/` |
+| 모델 무결성 검사 | 켜짐 — 모델 4개 모두 로드 때 SHA-256 대조, 다르면 오류 | `lib/services/classifier.dart:160-193`, `assets/model/*.onnx.sha256` |
+| 자동 테스트 | CI에서 897개 통과, 6개 건너뜀 (PR #217, run `47600037833`). 이 개발 PC에서는 `flutter_tester.exe`가 깨져 로컬 실행 안 됨 | `.github/workflows/build_apk.yml:56-58`, `CLAUDE.md` Verified Commands |
 
-## Tech Stack
+## 기술 스택
 
-Flutter (Dart, SDK `>=3.0.0 <4.0.0`, per `crosswalk_app/pubspec.yaml:7-8`), plain `StatefulWidget`/`setState` (no state-management package).
+Flutter 3.32.2 (Dart SDK `>=3.0.0 <4.0.0`), `StatefulWidget`/`setState`. Android minSdk 26 (`android/app/build.gradle.kts:34`).
 
-| Package | Version | Purpose |
-|---|---|---|
-| `camera` | ^0.11.0+2 | Rear-camera frame stream |
-| `onnxruntime` | ^1.4.0 | On-device 3-class inference |
-| `image` | ^4.1.7 | YUV420/BGRA → RGB decode/resize |
-| `flutter_tts` | ^4.0.2 | Spoken ko-KR alerts |
-| `vibration` | ^2.0.0 | Haptic deviation alert |
-| `permission_handler` | ^11.3.0 | Runtime camera permission |
-| `wakelock_plus` | ^1.2.5 | Keep screen on while running |
-| `crypto` | ^3.0.3 | Model SHA-256 integrity check (currently disabled) |
-
-Full rationale table: `docs/Architecture.md` section 2.
-
-## Repository Structure
-
-| Path | Contents |
+| 패키지 | 용도 |
 |---|---|
-| `crosswalk_app/` | The real Flutter app (shipped artifact) |
-| `train/` | Offline model training pipeline (PyTorch, MobileNetV3-Small, ONNX export) — developer-run, not shipped in the app |
-| `model/` | Trained model artifacts (`.pt`, `.onnx`, confusion matrix) |
-| `image/` | Raw training images (front/left/right classes) |
-| `docs/` | Project documentation (see below) |
-| `.github/workflows/build_apk.yml` | CI: Android APK build (+ optional signing) |
-| `ARCHITECTURE.md` (root) | Stale legacy doc — do not trust; superseded by `docs/Architecture.md` (drift tracked in `docs/Tasks.md` T14) |
+| `camera`, `camera_platform_interface` | 후면 카메라 스트림, 줌 오류 수신 |
+| `onnxruntime` | 기기 내 추론 |
+| `image` | YUV420/BGRA → RGB 변환·축소 |
+| `flutter_tts`, `vibration` | 음성·진동 안내 |
+| `permission_handler`, `wakelock_plus` | 권한, 화면 꺼짐 방지 |
+| `geolocator`, `sensors_plus` | 보행 정보 위치, 서 있음 감지 |
+| `universal_ble` 1.2.0 (고정) | BLE 진동 모듈 |
+| `path_provider`, `share_plus` | 기록 저장·보내기 |
+| `crypto` | 모델 해시 검사 |
 
-## Build & Run
+버전은 `crosswalk_app/pubspec.yaml`에 있습니다.
 
-Verified against `.github/workflows/build_apk.yml` (CI) and `crosswalk_app/pubspec.yaml`.
+## 폴더 구성
 
-Prerequisites:
-- Flutter 3.32.2, stable channel (CI-verified version, `.github/workflows/build_apk.yml:32`)
-- Dart SDK `>=3.0.0 <4.0.0` (`crosswalk_app/pubspec.yaml:7-8`)
-- Java 17 (Temurin) for Android builds (`.github/workflows/build_apk.yml:23-27`)
+| 경로 | 내용 |
+|---|---|
+| `crosswalk_app/` | 앱 본체 (`lib/screens`, `lib/services`, `lib/widgets`, `lib/sim`, `test/`) |
+| `train/` | 학습·평가·실기기 기록 분석 스크립트 (PyTorch, ONNX 내보내기). 앱에는 들어가지 않음 |
+| `train/sim/t218/` | 시뮬레이터 PC 쪽 하네스 (`harness.py`) |
+| `hardware/vib_module/` | BLE 좌우 진동 모듈 펌웨어 (`vib_module.ino`, `vib_protocol.h`) |
+| `docs/` | PRD, 설계, 판정표, 작업 목록 |
+| `.github/workflows/build_apk.yml` | CI: 테스트 → 시뮬레이터 빌드 대조 → 배포 APK 빌드(+서명) |
+| `ARCHITECTURE.md` (루트) | 옛 문서 — `docs/Architecture.md`를 볼 것 |
 
-Commands (run from `crosswalk_app/`):
+## 빌드와 실행
+
+명령은 검증된 원문만 적습니다. 전체 목록과 검증 날짜는 `CLAUDE.md`의 "Verified Commands" 표에 있습니다.
+
+`crosswalk_app/`에서:
 ```
 flutter pub get
-flutter run                    # local debug run
-flutter build apk --release    # matches CI build step, .github/workflows/build_apk.yml:56-58
+flutter test                   # CI에서만 검증됨
+flutter build apk --release    # CI에서 검증됨. 로컬은 아래 참고
 ```
 
-Notes:
-- CI only builds an Android APK; iOS is not built/signed in CI. Whether iOS is an intended target is unresolved — see `docs/PRD.md` Open Question #1.
-- Minimum Android SDK (minSdk) is 26 (Android 8.0), set in `crosswalk_app/android/app/build.gradle.kts:27`; decided per `docs/PRD.md` Open Question #2 (ANSWERED 2026-07-17).
-- The bundled ONNX model's integrity hash is a placeholder in this repo; a real model/hash is written only in CI or must be provided locally (`.github/workflows/build_apk.yml:36-50`).
-- APK signing requires the `KEYSTORE_BASE64`/`KEY_ALIAS`/`KEY_PASSWORD`/`STORE_PASSWORD` secrets; without them CI produces an unsigned APK (`.github/workflows/build_apk.yml:60-91`).
-- **Local `flutter build apk --release` and `flutter run --release` both fail by design without an opt-in.** `crosswalk_app/android/app/build.gradle.kts`'s `release` build type (lines 33-55) only debug-signs when `GITHUB_ACTIONS=true` (CI) or `project.hasProperty("allowDebugSigningForRelease")` is true; otherwise it throws a `GradleException` refusing to build, so a bare local release build/run is never silently debug-signed.
-  - For `flutter build apk --release`, pass the opt-in directly on the command line: `flutter build apk --release -PallowDebugSigningForRelease=true`.
-  - `flutter run --release` goes through the same Gradle `release` build type (`build.gradle.kts:33-55`) but Flutter's `flutter run` CLI has no documented way to forward arbitrary `-P` Gradle project properties, so it will also fail locally with the same `GradleException` and there is no equivalent one-off command-line flag.
-  - To use `flutter run --release` locally for your own testing, add `allowDebugSigningForRelease=true` to your **personal, per-machine** Gradle properties file — `%USERPROFILE%\.gradle\gradle.properties` on Windows (`~/.gradle/gradle.properties` elsewhere), i.e. `GRADLE_USER_HOME`, **not** the project's own `crosswalk_app/android/gradle.properties` (that file is committed/shared by everyone who clones this repo). Gradle merges the user-home `gradle.properties` into every build on that machine and gives it precedence over the project's own `gradle.properties` (verified: Gradle docs, "Build environment", https://docs.gradle.org/current/userguide/build_environment.html — properties in `GRADLE_USER_HOME/gradle.properties` are read for every project on the machine and take precedence over the project-level file).
-  - **Warning:** setting this in your personal `~/.gradle/gradle.properties` makes *every* Gradle `release`-type build on that machine debug-signed by default (not just this project), so never rely on a build produced this way for actual distribution — only use it for local `flutter run --release` testing.
+- 배포 빌드는 CI가 `--dart-define`으로 `BUILD_SHA`, `TMAP_KEY`, `DATA_GO_KR_KEY`, `GG_KEY`를 넣습니다(`build_apk.yml:89-92`). 키가 없으면 보행 정보가 동작하지 않습니다.
+- **로컬 `--release` 빌드는 일부러 막혀 있습니다.** `android/app/build.gradle.kts`의 `release` 타입은 `GITHUB_ACTIONS=true`이거나 `-PallowDebugSigningForRelease=true`일 때만 디버그 서명으로 빌드하고, 아니면 `GradleException`을 냅니다. 로컬 시험용: `flutter build apk --release -PallowDebugSigningForRelease=true`. 이렇게 만든 APK는 배포하면 안 됩니다.
+- 서명에는 `KEYSTORE_BASE64`/`KEY_ALIAS`/`KEY_PASSWORD`/`STORE_PASSWORD` 비밀값이 필요합니다. 없으면 CI는 서명 안 된 APK를 만듭니다.
+- iOS는 CI에서 빌드하지 않습니다.
 
-## Documentation Index
+## 문서
 
-| Doc | Purpose |
+| 문서 | 내용 |
 |---|---|
-| `docs/PRD.md` | Goals, target users, feature status table, risks, 14 open product questions |
-| `docs/Architecture.md` | As-built module breakdown, data flow, threading model, CI pipeline (authoritative — supersedes root `ARCHITECTURE.md`) |
-| `docs/API.md` | Confirms no network API exists; documents internal ONNX tensor contract and service method contracts |
-| `docs/Database.md` | Confirms no database/persistent storage exists; documents in-memory-only state |
-| `docs/Tasks.md` | Follow-up task list (decision-blocked, correctness, performance, doc-sync, deferred features) |
-| `docs/CodingRules.md` | Coding rules/prohibitions — template only, not yet filled in (`docs/CodingRules.md:1-8`) |
-| `docs/DECISIONS.md` | Append-only decision log — template only, no entries yet (`docs/DECISIONS.md:1-6`) |
-| `docs/DefinitionOfDone.md` | Checklist gating `docs/Tasks.md` status → `done` — template only (`docs/DefinitionOfDone.md:1-7`) |
-| `docs/GitWorkflow.md` | Git branching/commit rules — template only, not yet filled in (`docs/GitWorkflow.md:1-6`) |
-| `docs/PromptRules.md` | How to invoke the six agents + approval-gated pipeline (planner → architect → ...) (`docs/PromptRules.md:1-6`) |
-| `docs/CHANGELOG.md` | Keep a Changelog-format log — `[Unreleased]` now populated with this session's changes (T9/T10/T21/T23/T24/T25); no tagged release yet |
-| `docs/adr/` | Architecture Decision Records — currently only `0000-template.md`, no real ADRs written yet |
-| `AGENTS.md` | Agent contract: pipeline, authority, document ownership, priority order |
+| `docs/PRD.md` | 목표, 제품 형태, 측정 이력, 열린 질문 (기능 표 일부는 옛 내용) |
+| `docs/Architecture.md` | 모듈 구성·데이터 흐름 |
+| `docs/Tasks.md` | 작업 목록(T번호)과 결과 |
+| `docs/AudioPolicy.md`, `SurfaceGuidance.md`, `CautionGuidance.md` | 음성·노면·주의 안내 판정표 |
+| `docs/EventLog.md` | 사건 기록 항목·형식 |
+| `docs/HardwarePlan.md`, `HardwareA_T152.md`, `T153_ble_vib.md` | 하드웨어 계획, 진동 모듈 |
+| `docs/CaptureGuide.md`, `DesignBrief.md` | 촬영 안내, 화면 설계 |
+| `docs/CHANGELOG.md`, `docs/DECISIONS.md` | 변경·결정 기록 (최근 내용은 `docs/Tasks.md`가 더 정확) |
+| `AGENTS.md`, `CLAUDE.md` | 작업 규칙, 검증된 명령 |
 
-## Known Limitations / Open Questions
+## 알려진 한계
 
-See `docs/PRD.md` "Open Questions" (14 items) and "Risks" for the full list — not duplicated here. Highlights: no measured accuracy/recall target (still open, `docs/Tasks.md` T1/T12), model integrity check disabled, inference runs synchronously on the UI isolate (possible frame drops). The logits-vs-probability threshold defect (`docs/Tasks.md` T21) and the T23/T24/T25 camera-reinit/memory-leak/stale-TTS bugs are fixed this session (see Status table above) but field/real-camera accuracy validation remains open.
+- 차량 접근 알림이 아직 앱에 없습니다.
+- 로컬에서 `flutter test`를 돌릴 수 없어, 테스트 통과는 CI 결과로만 확인합니다.
+- `docs/PRD.md` 기능 표와 `docs/CHANGELOG.md`는 최신 기능을 다 반영하지 못했습니다. 이 README는 코드 기준으로 정리했습니다.
