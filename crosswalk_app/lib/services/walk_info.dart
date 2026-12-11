@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:geolocator/geolocator.dart';
 import 'package:meta/meta.dart';
+import 'package:sensors_plus/sensors_plus.dart';
 
 import '../localization/app_strings.dart';
 import 'event_log.dart';
@@ -228,6 +229,15 @@ class WalkInfoService {
   int _routeGen = 0;
   double? _heading;
 
+  // T230: 나침반(경로 안내 중에만 구독). 최근 표본 10개.
+  StreamSubscription<AccelerometerEvent>? _accSub;
+  StreamSubscription<MagnetometerEvent>? _magSub;
+  List<double>? _gravity;
+  final _compass = <double>[];
+  DateTime? _viewAt;
+  DateTime? _posLogAt;
+  final _headingCheck = HeadingCheck();
+
   /// T204: 카메라 화면 미니맵이 듣는다(RouteOverlay).
   final ValueNotifier<RouteView?> view = ValueNotifier(null);
 
@@ -305,15 +315,27 @@ class WalkInfoService {
     final fb = _feedback;
     if (nav == null || fb == null) return;
     final fix = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude));
-    final msg = nav.message(fix.s, fb.language, onCrosswalk: fb.onCrosswalk);
+    final h = _pickHeading();
+    final atBefore = nav.lastAt;
+    final msg = nav.message(fix.s, fb.language,
+        onCrosswalk: fb.onCrosswalk,
+        heading: h.src == 'compass' ? h.heading : null);
+    _logPos(fix, pos, h, now);
     if (msg != null) {
       // 기록에는 위치를 남기지 않는다(docs/EventLog.md).
-      EventLog.instance.log('walk.turn', {'text': msg});
+      EventLog.instance.log('walk.turn', {'text': msg, 'hsrc': h.src});
       unawaited(fb.announceRoute(msg));
       if (nav.arrived) {
+        unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
         stopRoute();
         return;
       }
+      if (nav.lastAt != atBefore) {
+        _headingCheck.noteTurn(now);
+        unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
+      }
+    } else {
+      _checkHeading(nav, fix.s, now, walking: pos.speed >= 0.5);
     }
     if (!fb.onCrosswalk &&
         !_rerouting &&
@@ -329,14 +351,69 @@ class WalkInfoService {
     _publish();
   }
 
-  void _publish() {
+  /// T230: 나침반이 안정적이면 나침반, 아니면 GPS 진행 방향.
+  ({double? heading, String src}) _pickHeading() {
+    final pos = _last;
+    if (pos != null) _heading = gpsHeading(pos.speed, pos.heading, _heading);
+    return pickHeading(circularStats(_compass), _heading);
+  }
+
+  /// T230: 방향 확인 — 위치 갱신 사이(나침반만 바뀔 때)에도 부른다.
+  void _checkHeading(NavGuide nav, double s, DateTime now,
+      {required bool walking}) {
+    final fb = _feedback;
+    if (fb == null) return;
+    final h = _pickHeading();
+    final msg = _headingCheck.update(now,
+        heading: h.src == 'compass' ? h.heading : null,
+        target: nav.targetBearing(s),
+        walking: walking,
+        hold: fb.onCrosswalk || nav.turnPending(s),
+        lang: fb.language);
+    if (msg == null) return;
+    EventLog.instance.log('walk.heading', {'text': msg});
+    unawaited(fb.announceRoute(msg));
+    unawaited(fb.vibrateUrgency(
+        msg == headingOkMessage(fb.language) ? Urgency.info : Urgency.warn,
+        'nav'));
+  }
+
+  /// T230: 안내가 안 나온 까닭을 나중에 볼 수 있게 5초마다 진행 상태(좌표 없음).
+  void _logPos(RouteFix fix, Position pos,
+      ({double? heading, String src}) h, DateTime now) {
+    final last = _posLogAt;
+    if (last != null && now.difference(last).inSeconds < 5) return;
+    _posLogAt = now;
+    final nav = _nav;
+    final turn = nav?.nextTurn(fix.s);
+    EventLog.instance.log('walk.pos', {
+      's': fix.s.round(),
+      'd': fix.d.round(),
+      'acc': pos.accuracy.round(),
+      'spd': double.parse(pos.speed.toStringAsFixed(1)),
+      'hdg': h.heading?.round(),
+      'hsrc': h.src,
+      if (turn != null) 'next': (turn.s - fix.s).round(),
+      if (turn != null) 'type': turn.turnType,
+    });
+  }
+
+  /// 그렸으면 true.
+  bool _publish({bool force = true}) {
     final nav = _nav;
     final pos = _last;
     if (nav == null || pos == null) {
       view.value = null;
-      return;
+      return false;
     }
-    _heading = gpsHeading(pos.speed, pos.heading, _heading);
+    final now = DateTime.now();
+    final last = _viewAt;
+    // 나침반은 초당 수십 번 — 그리기는 초당 5번까지만.
+    if (!force && last != null && now.difference(last).inMilliseconds < 200) {
+      return false;
+    }
+    _viewAt = now;
+    final heading = _pickHeading().heading;
     final me = nav.geo.frame.toXY(pos.latitude, pos.longitude);
     final fix = nav.geo.locate(me);
     final turn = nav.nextTurn(fix.s);
@@ -346,12 +423,13 @@ class WalkInfoService {
       nav.geo,
       me,
       fix.s,
-      _heading,
+      heading,
       turn == null || ahead == null || ahead > kTurnPreM
           ? null
           : '${roundTo10(ahead)}m ${turnPhrase(turn.turnType, lang)}',
       _dest?.name,
     );
+    return true;
   }
 
   Future<void> _reroute(({double lat, double lon, String name}) dest) async {
@@ -539,6 +617,7 @@ class WalkInfoService {
         'm': g.length.round(),
         'guides': g.guides.length,
       });
+      _startCompass();
       _publish();
       return null;
     } catch (e) {
@@ -552,7 +631,49 @@ class WalkInfoService {
     _nav = null;
     _dest = null;
     _heading = null;
+    _stopCompass();
     view.value = null;
+  }
+
+  void _startCompass() {
+    // 시뮬레이터·테스트(가짜 위치)에는 실제 몸 방향이 없고 센서 채널도 없다.
+    if (debugPositionSource != null) return;
+    _accSub ??=accelerometerEventStream().listen((e) {
+      // 저역 통과로 중력만 남긴다(걸음 흔들림 제거).
+      final g = _gravity;
+      _gravity = g == null
+          ? [e.x, e.y, e.z]
+          : [
+              g[0] * 0.9 + e.x * 0.1,
+              g[1] * 0.9 + e.y * 0.1,
+              g[2] * 0.9 + e.z * 0.1,
+            ];
+    }, onError: (Object _) {});
+    _magSub ??= magnetometerEventStream().listen((e) {
+      final g = _gravity;
+      if (g == null) return;
+      final h = compassHeading(g, [e.x, e.y, e.z]);
+      if (h == null) return;
+      _compass.add(h);
+      if (_compass.length > 10) _compass.removeAt(0);
+      // 방향 확인도 그리기와 같은 초당 5번까지.
+      if (!_publish(force: false)) return;
+      final nav = _nav;
+      final pos = _last;
+      if (nav != null && pos != null) {
+        final s = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude)).s;
+        _checkHeading(nav, s, DateTime.now(), walking: pos.speed >= 0.5);
+      }
+    }, onError: (Object _) {});
+  }
+
+  void _stopCompass() {
+    unawaited(_accSub?.cancel());
+    unawaited(_magSub?.cancel());
+    _accSub = null;
+    _magSub = null;
+    _gravity = null;
+    _compass.clear();
   }
 
   // 감사 12/06 6번: 연결 뒤 응답 머리를 기다리는 단계에도 시간 제한(망이 멈추면 재탐색이 영영 안 풀림).

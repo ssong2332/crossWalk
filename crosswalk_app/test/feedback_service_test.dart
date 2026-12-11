@@ -963,12 +963,17 @@ void main() {
     });
   });
 
-  // T104: 차도 진동은 짧게 3번 — 기존 좌(2번)·우(1번 길게)·복귀(1번)와 겹치지 않는다.
-  test('surfaceRoadPattern: 짧게 3번 (T104)', () {
-    final p = FeedbackService.surfaceRoadPattern(125);
-    expect(p, [0, 125, 125, 125, 125, 125]);
-    // [대기, 켜짐, 꺼짐, 켜짐, 꺼짐, 켜짐] -> 켜짐 3번
-    expect([for (var i = 1; i < p.length; i += 2) p[i]].length, 3);
+  // T230: 긴급도 진동 — 급할수록 켜짐이 길거나 많다. 차도는 긴급(종전 T104 짧게 3번).
+  test('urgencyPattern: 주의 < 경고 < 긴급 (T230)', () {
+    int on(List<int> p) => [for (var i = 1; i < p.length; i += 2) p[i]].fold(0, (a, b) => a + b);
+    final info = urgencyPattern(Urgency.info),
+        warn = urgencyPattern(Urgency.warn),
+        urgent = urgencyPattern(Urgency.urgent);
+    expect(info, [0, 80]);
+    expect(on(info) < on(warn) && on(warn) < on(urgent), isTrue);
+    // 경고는 짧게 빠르게 3번, 긴급은 길게 3번.
+    expect([for (var i = 1; i < warn.length; i += 2) warn[i]], [120, 120, 120]);
+    expect([for (var i = 1; i < urgent.length; i += 2) urgent[i]], [450, 450, 450]);
   });
 
   // T106: 진동 기록 — 앱이 요청한 패턴을 그대로 남긴다.

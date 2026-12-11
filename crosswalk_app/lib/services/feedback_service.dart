@@ -17,6 +17,17 @@ import 'vibration_level_dwell.dart';
 /// T108 Q1: 보류한 회복 안내를 어떻게 할지([FeedbackService.decideHeldRecovery]).
 enum HeldRecoveryVerdict { wait, speak, cancel, expire }
 
+/// T230(사용자 결정 2026-12-11): 폰 진동의 긴급도 — 급할수록 길고 빠르게.
+/// 주의 = 짧게 1번, 경고 = 짧게 빠르게 3번, 긴급 = 길게 3번.
+/// 이탈 방향 진동(반복 간격 0.6/0.35/0.3초, T139·T146)은 이미 단계별로 빨라지므로 그대로.
+enum Urgency { info, warn, urgent }
+
+List<int> urgencyPattern(Urgency u) => switch (u) {
+      Urgency.info => const [0, 80],
+      Urgency.warn => const [0, 120, 80, 120, 80, 120],
+      Urgency.urgent => const [0, 450, 100, 450, 100, 450],
+    };
+
 class FeedbackService {
   final FlutterTts _tts = FlutterTts();
 
@@ -2218,8 +2229,13 @@ class FeedbackService {
     // requestedAt을 넘기지 않는다 — P0 TTL(1초)이 보류 시간을 만료로 세지 않게.
     unawaited(_speak(message,
         priority: FeedbackPriority.p0, rank: P0Rank.danger));
-    await _surfaceVibrate('road', surfaceRoadPattern(shortMs));
+    // T230: 차도는 긴급 — 길게 3번(종전 짧게 3번, T104).
+    await _surfaceVibrate('road', urgencyPattern(Urgency.urgent));
   }
+
+  /// T230: 길 안내(nav)·장애물 등 긴급도 진동 한 번. 기록은 `vib`(kind 그대로).
+  Future<void> vibrateUrgency(Urgency u, String kind) =>
+      _surfaceVibrate(kind, urgencyPattern(u));
 
   /// 노면 안내 진동 한 번(T104·T153). [kind]는 road·line_on.
   Future<void> _surfaceVibrate(String kind, List<int> pattern) async {
@@ -2279,12 +2295,6 @@ class FeedbackService {
     ];
     return parts.isEmpty ? null : parts.join('. ');
   }
-
-  /// T104: 차도 진동 — 짧게 3번(‧‧‧). 기존 좌(‧‧)·우(—)·복귀(짧게 1번)와 겹치지 않는다.
-  /// T136: 좌우가 같은 짧게 1번(150ms)이 된 뒤에도 차도는 그대로(바꾸지 않음).
-  @visibleForTesting
-  static List<int> surfaceRoadPattern(int shortMs) =>
-      <int>[0, shortMs, shortMs, shortMs, shortMs, shortMs];
 
   /// T198: 주변 횡단보도 정보를 돌려주는 함수(보행 정보가 켜졌을 때만 설정됨).
   String? Function()? approachInfo;
