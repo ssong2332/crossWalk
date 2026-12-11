@@ -2309,10 +2309,24 @@ class FeedbackService {
 
   /// T198: 경로 안내("N미터 앞 횡단보도", "목적지 근처") — 1회성 사실이라 P1.
   /// T207 ①: [userRequested]면 사용자가 요청한 낭독(검색 목록)이라 무음 예산 밖이다.
-  Future<void> announceRoute(String message, {bool userRequested = false}) async {
+  /// T231: [supersedes]면 재생 중·대기 중인 P1(검색 목록 낭독 등)을 끊고 대신한다
+  /// (§6 Q3과 같은 길). 목적지 화면에서 고른 곳·다음 항목이 낭독 뒤로 밀리지 않게.
+  Future<void> announceRoute(String message,
+      {bool userRequested = false, bool supersedes = false}) async {
     if (userRequested) _userRequestedMessage = message;
     await _speak(message,
-        priority: FeedbackPriority.p1, userRequested: userRequested);
+        priority: FeedbackPriority.p1,
+        userRequested: userRequested,
+        supersedes: supersedes);
+  }
+
+  /// T231: 말로 검색 — 듣기 전에 재생 중인 음성을 멈춰 마이크가 앱 목소리를 듣지 않게.
+  Future<void> stopSpeech() async {
+    try {
+      await _tts.stop();
+    } catch (e) {
+      debugPrint('FeedbackService.stopSpeech: stop error: $e');
+    }
   }
 
   String? _userRequestedMessage;
