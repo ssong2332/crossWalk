@@ -191,10 +191,13 @@ class VehicleSummary {
   double _maxH = 0;
   int _maxMs = 0;
   int _maxInf = 0;
+  int _maxPre = 0;
+  int _maxUi = 0;
 
-  /// 검출 한 번을 더한다. 1초가 찼으면 기록할 내용을 돌려주고 비운다.
+  /// 검출 한 번을 더한다([ms] 전체, [infMs] 모델, [preMs] 전처리). 1초가 찼으면 기록할
+  /// 내용을 돌려주고 비운다. `ui` = 전체 − 모델 = UI isolate를 막은 시간(전처리+출력 변환·디코드).
   Map<String, Object?>? add(
-      List<VehicleBox> boxes, int ms, int infMs, DateTime now) {
+      List<VehicleBox> boxes, int ms, int infMs, int preMs, DateTime now) {
     _start ??= now;
     _runs++;
     final counts = <VehicleKind, int>{};
@@ -207,6 +210,8 @@ class VehicleSummary {
     counts.forEach((k, n) => _maxCount[k] = math.max(_maxCount[k] ?? 0, n));
     _maxMs = math.max(_maxMs, ms);
     _maxInf = math.max(_maxInf, infMs);
+    _maxPre = math.max(_maxPre, preMs);
+    _maxUi = math.max(_maxUi, ms - infMs);
     if (now.difference(_start!) < const Duration(seconds: 1)) return null;
     final out = <String, Object?>{
       'n': _runs,
@@ -216,6 +221,8 @@ class VehicleSummary {
       'h': double.parse(_maxH.toStringAsFixed(3)),
       'ms': _maxMs,
       'inf': _maxInf,
+      'pre': _maxPre,
+      'ui': _maxUi,
     };
     _start = null;
     _runs = 0;
@@ -223,6 +230,8 @@ class VehicleSummary {
     _maxH = 0;
     _maxMs = 0;
     _maxInf = 0;
+    _maxPre = 0;
+    _maxUi = 0;
     return out;
   }
 }

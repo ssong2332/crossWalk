@@ -192,9 +192,9 @@ void main() {
 
   test('veh 요약은 1초에 한 번', () {
     final s = VehicleSummary();
-    expect(s.add([box(0.5, 0.2), box(0.2, 0.1)], 90, 70, at(0)), isNull);
-    expect(s.add([box(0.5, 0.3, cls: 1)], 120, 80, at(500)), isNull);
-    final m = s.add(const [], 100, 60, at(1000));
+    expect(s.add([box(0.5, 0.2), box(0.2, 0.1)], 90, 70, 15, at(0)), isNull);
+    expect(s.add([box(0.5, 0.3, cls: 1)], 120, 80, 20, at(500)), isNull);
+    final m = s.add(const [], 100, 50, 10, at(1000));
     expect(m, {
       'n': 3,
       'car': 2,
@@ -203,7 +203,9 @@ void main() {
       'h': 0.3,
       'ms': 120,
       'inf': 80,
+      'pre': 20,
+      'ui': 50, // 100 − 50 (실행마다 전체 − 모델 중 최대)
     });
-    expect(s.add(const [], 100, 60, at(1100)), isNull);
+    expect(s.add(const [], 100, 60, 10, at(1100)), isNull);
   });
 }

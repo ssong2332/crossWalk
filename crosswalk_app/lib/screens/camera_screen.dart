@@ -931,7 +931,8 @@ class _CameraScreenState extends State<CameraScreen>
         return;
       }
       final now = DateTime.now();
-      final summary = _vehicleSummary.add(d.boxes, d.totalMs, d.infMs, now);
+      final summary = _vehicleSummary.add(
+          d.boxes, d.totalMs, d.infMs, d.preMs, now);
       if (summary != null) EventLog.instance.log('veh', summary);
       final state = _guidanceLabel;
       final still = _feedback.isStillAt(now);

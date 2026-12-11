@@ -111,7 +111,7 @@
 | `p0_cut` | 대기하던 진입 안내를, 재생 중인 P0가 다른 P0에 끊기는 순간 끼워 넣음 — 끊으려던 P0는 `say.defer` why=insert로 기다림 (T132 ①) | 즉시 (재생 중인 P0를 끊음) |
 | `walk.start` / `walk.stop` / `walk.area` / `walk.data` / `walk.info` / `walk.search` / `walk.route_start` / `walk.turn` / `walk.offroute` / `walk.reroute` / `walk.error` | T198 보행 정보: 켬·끔, 시군구 바뀜, 받은 건수, 앞에 횡단보도 뒤 정보 문장, 목적지 검색(T205), 경로 시작, 턴·도착 안내, 경로 이탈·재탐색, 실패 | `area`(시도\|시군구), `std`·`signlamp`(건수), `src`·`text`, `dest`·`m`(경로 길이)·`guides`, `n`(재탐색 횟수 / `walk.search`는 결과 수), `ok`, `where`·`e` — **좌표는 남기지 않는다** | `walk_info.dart` |
 | `walk.pos` / `walk.heading` | T230: 경로 안내 중 5초마다 진행 상태(안내가 왜 안 나왔는지 보려고), 방향 확인 음성("맞는 방향입니다"·"길은 N시 방향입니다"). `walk.turn`에 `hsrc` 추가 | `s`(진행 m)·`d`(경로선까지 m)·`acc`(GPS 정확도 m)·`spd`(m/s)·`hdg`(방위°)·`hsrc`(compass\|gps\|none)·`next`(다음 회전까지 m)·`type`(turnType) / `text` — **좌표는 남기지 않는다** | `walk_info.dart` |
-| `veh` / `veh.alert` | T232 차량 검출: 1초 요약(검출마다 남기지 않음) / 다가오는 차량 알림 한 건 | `n`(검출 횟수)·`car`·`moto`·`bike`(한 프레임 최대 수)·`h`(최대 상자 높이 / 화면)·`ms`(전처리~결과 최대 ms)·`inf`(모델 최대 ms) / `kind`(car\|motorcycle\|bicycle)·`clock`(1~12)·`ar`(1초 안 넓이 배율, 가까움 규칙이면 null)·`h`(높이 비율)·`st`(판정 상태)·`still`(서 있음) — **좌표·사진은 남기지 않는다** | `camera_screen.dart` |
+| `veh` / `veh.alert` | T232 차량 검출: 1초 요약(검출마다 남기지 않음) / 다가오는 차량 알림 한 건 | `n`(검출 횟수)·`car`·`moto`·`bike`(한 프레임 최대 수)·`h`(최대 상자 높이 / 화면)·`ms`(전처리~결과 최대 ms)·`inf`(모델 최대 ms, 다른 isolate)·`pre`(전처리 최대 ms)·`ui`(ms − inf 최대 = UI isolate를 막은 시간) / `kind`(car\|motorcycle\|bicycle)·`clock`(1~12)·`ar`(1초 안 넓이 배율, 가까움 규칙이면 null)·`h`(높이 비율)·`st`(판정 상태)·`still`(서 있음) — **좌표·사진은 남기지 않는다** | `camera_screen.dart` |
 
 ## 5. 쓰는 법
 
