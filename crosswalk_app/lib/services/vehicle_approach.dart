@@ -44,7 +44,7 @@ double boxIoU(VehicleBox a, VehicleBox b) {
   return union <= 0 ? 0 : inter / union;
 }
 
-/// 알림 한 건. [areaRatio]는 커짐 규칙으로 잡혔을 때 1초 안 넓이 배율(가까움 규칙이면 null).
+/// 알림 한 건. [areaRatio]는 1초 안 넓이 배율(최소 대비).
 class VehicleAlert {
   const VehicleAlert(
       this.kind, this.clock, this.side, this.areaRatio, this.heightRatio);
@@ -54,7 +54,7 @@ class VehicleAlert {
 
   /// 쿨다운의 "같은 쪽": 12시 = front, 그 왼쪽 = left, 오른쪽 = right.
   final String side;
-  final double? areaRatio;
+  final double areaRatio;
   final double heightRatio;
 }
 
@@ -69,6 +69,9 @@ class _Track {
   _Track(this.box, DateTime t) : samples = [_Sample(t, box.area, box.h)];
   VehicleBox box;
   final List<_Sample> samples;
+
+  /// 이 차(트랙)를 마지막으로 알린 때 — 같은 차는 쪽이 바뀌어도 [VehicleApproach.cooldown]에 한 번.
+  DateTime? alertedAt;
   DateTime get lastSeen => samples.last.t;
 }
 
@@ -86,22 +89,23 @@ class VehicleApproach {
   /// 커짐 규칙의 최소 높이(화면 세로 비율) — 먼 차의 상자 흔들림을 거른다. 추정값.
   static const growMinHeight = 0.08;
 
-  /// 가까움 규칙: 높이가 화면 35% 이상이고 직전보다 작아지지 않음(바로 앞을 지나는 버스). 추정값.
+  /// 가까움 규칙: 높이가 화면 35% 이상이고 1초 안 넓이가 [nearGrowRatio]배 이상 커짐
+  /// (바로 앞을 지나는 버스). 사용자 결정 2026-12-11: 커지고 있을 때만 — 정지·주차한 큰
+  /// 차가 4초마다 알리지 않게. 추정값.
   static const nearHeight = 0.35;
 
-  /// 같은 종류·같은 쪽은 이 간격에 한 번.
+  /// 가까움 규칙의 최소 커짐(1.10배 ≈ 거리 5% 줄어듦). 큰 상자는 흔들림이 작아 낮게 잡았다. 추정값.
+  static const nearGrowRatio = 1.10;
+
+  /// 같은 차(트랙)는 쪽이 바뀌어도, 다른 차라도 같은 종류·같은 쪽이면 이 간격에 한 번.
   static const cooldown = Duration(seconds: 4);
 
   /// 화면(세로) 가로 시야각(도). 추정값 — 초광각 0.6배 약 100°, 1배 약 65°.
   static const hfovUltraWide = 100.0;
   static const hfovNormal = 65.0;
 
-  /// 알림을 내는 횡단보도 상태(카메라 화면의 판정 라벨). 그냥 걷는 중엔 말하지 않는다
-  /// (주차 차 소음 방지) — 이 상태이거나 서 있을 때만.
+  /// 차량 파악 모드를 켜는 횡단보도 상태(카메라 화면의 판정 라벨) — [VehicleMode].
   static const gateStates = {'approach', 'front', 'left', 'right', 'hold'};
-
-  static bool gateOpen(String state, bool still) =>
-      still || gateStates.contains(state);
 
   /// 상자 중심 x(0~1)를 시계 방향으로. 핀홀 카메라: 각 = atan((2x−1)·tan(시야/2)).
   static int clockFor(double cx, double hfovDeg) {
@@ -136,25 +140,27 @@ class VehicleApproach {
     }
     pairs.sort((a, b) => b.$1.compareTo(a.$1));
     final matched = <_Track>{};
-    final candidates = <VehicleAlert>[];
+    final candidates = <(VehicleAlert, _Track)>[];
     for (final (_, t, i) in pairs) {
       if (matched.contains(t) || used.contains(i)) continue;
       matched.add(t);
       used.add(i);
       final a = _approach(t, boxes[i], now, hfovDeg);
-      if (a != null) candidates.add(a);
+      if (a != null) candidates.add((a, t));
     }
     for (var i = 0; i < boxes.length; i++) {
       if (!used.contains(i)) _tracks.add(_Track(boxes[i], now));
     }
     if (!gate || candidates.isEmpty) return null;
-    candidates.sort((a, b) => a.kind.index != b.kind.index
-        ? a.kind.index.compareTo(b.kind.index)
-        : b.heightRatio.compareTo(a.heightRatio));
-    for (final c in candidates) {
+    candidates.sort((a, b) => a.$1.kind.index != b.$1.kind.index
+        ? a.$1.kind.index.compareTo(b.$1.kind.index)
+        : b.$1.heightRatio.compareTo(a.$1.heightRatio));
+    bool cooling(DateTime? last) =>
+        last != null && now.difference(last) < cooldown;
+    for (final (c, t) in candidates) {
       final key = '${c.kind.name}/${c.side}';
-      final last = _lastAlert[key];
-      if (last != null && now.difference(last) < cooldown) continue;
+      if (cooling(t.alertedAt) || cooling(_lastAlert[key])) continue;
+      t.alertedAt = now;
       _lastAlert[key] = now;
       return c;
     }
@@ -163,7 +169,6 @@ class VehicleApproach {
 
   /// 트랙에 새 상자를 붙이고 다가옴 규칙을 본다.
   VehicleAlert? _approach(_Track t, VehicleBox box, DateTime now, double hfov) {
-    final prev = t.samples.last;
     t.samples.removeWhere((s) => now.difference(s.t) > growWindow);
     final minArea =
         t.samples.isEmpty ? null : t.samples.map((s) => s.area).reduce(math.min);
@@ -171,15 +176,50 @@ class VehicleApproach {
     t.samples.add(_Sample(now, box.area, box.h));
     final kind = box.kind;
     if (kind == null) return null;
-    double? ratio;
-    if (box.h >= growMinHeight && minArea != null && minArea > 0) {
-      final r = box.area / minArea;
-      if (r >= growRatio) ratio = r;
-    }
-    final near = box.h >= nearHeight && box.h >= prev.h;
-    if (ratio == null && !near) return null;
+    if (minArea == null || minArea <= 0) return null;
+    final r = box.area / minArea;
+    final grow = box.h >= growMinHeight && r >= growRatio;
+    final near = box.h >= nearHeight && r >= nearGrowRatio;
+    if (!grow && !near) return null;
+    final ratio = r;
     final clock = clockFor(box.cx, hfov);
     return VehicleAlert(kind, clock, sideOf(clock), ratio, box.h);
+  }
+}
+
+/// T232(사용자 결정 2026-12-11 "횡단보도 인식 후 차량 진입 파악"): 차량 파악 모드.
+/// 횡단보도 상태([VehicleApproach.gateStates])가 되면 켜고, 그 상태를 벗어난 뒤 [hold]
+/// 동안 유지한 다음 끈다. 서 있기만 해서는 켜지 않는다. 검출기는 켜졌을 때만 돈다.
+class VehicleMode {
+  /// 대기 중 분류가 잠깐 none으로 흔들려도 끄지 않는 유지 시간. 추정값 — 실기기로 조정.
+  static const hold = Duration(seconds: 10);
+
+  bool _active = false;
+  DateTime? _lastCrosswalkAt;
+
+  bool get active => _active;
+
+  /// 이번 프레임의 판정 상태로 모드를 갱신한다. 켜짐/꺼짐이 바뀌면 기록할 내용
+  /// (`on`, `why`)을 돌려준다 — 켜짐 why = 켠 상태, 꺼짐 why = `timeout`.
+  Map<String, Object?>? update(String state, DateTime now) {
+    if (VehicleApproach.gateStates.contains(state)) {
+      _lastCrosswalkAt = now;
+      if (_active) return null;
+      _active = true;
+      return {'on': true, 'why': state};
+    }
+    final last = _lastCrosswalkAt;
+    if (!_active || last == null || now.difference(last) < hold) return null;
+    _active = false;
+    return {'on': false, 'why': 'timeout', 'st': state};
+  }
+
+  /// 바로 끈다(설정 끔·설정 화면 재개). 켜져 있었으면 기록할 내용을 돌려준다.
+  Map<String, Object?>? off(String why) {
+    final was = _active;
+    _active = false;
+    _lastCrosswalkAt = null;
+    return was ? {'on': false, 'why': why} : null;
   }
 }
 

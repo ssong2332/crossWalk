@@ -146,6 +146,7 @@ class _CameraScreenState extends State<CameraScreen>
   final VehicleDetector _vehicleDetector = VehicleDetector();
   final VehicleApproach _vehicleApproach = VehicleApproach();
   final VehicleSummary _vehicleSummary = VehicleSummary();
+  final VehicleMode _vehicleMode = VehicleMode();
   bool _vehicleAlertEnabled = true;
   int _vehicleFrameCount = 0;
 
@@ -710,7 +711,7 @@ class _CameraScreenState extends State<CameraScreen>
     _positionSmoother.reset();
     _edgeSide = 0;
     _stillOpposite.reset();
-    _vehicleApproach.reset();
+    _vehicleModeOff('resume');
     _guidanceLabel = unjudgedGuidanceLabel;
     setState(() {
       _arrowStripeAngle = null;
@@ -909,15 +910,29 @@ class _CameraScreenState extends State<CameraScreen>
 
   void _setVehicleAlertEnabled(bool enabled) {
     EventLog.instance.log('set', {'key': 'vehicle', 'value': enabled});
-    if (!enabled) _vehicleApproach.reset();
+    if (!enabled) _vehicleModeOff('setting');
     if (mounted) setState(() => _vehicleAlertEnabled = enabled);
   }
 
-  /// T232: 차량 검출 → 다가옴 판정 → 알림. 처리 프레임 5개 중 2번째(1·6)에 건다 —
-  /// 분류기(0·5)·각도(3)·위치(7)·노면(9)과 겹치지 않게. 모델은 다른 isolate에서 돌고,
-  /// 아직 돌고 있으면 이번 차례는 건너뛴다.
+  /// T232: 차량 파악 모드를 끄고 추적 상태를 비운다. 켜져 있었으면 `veh.mode`를 남긴다.
+  void _vehicleModeOff(String why) {
+    final change = _vehicleMode.off(why);
+    if (change != null) EventLog.instance.log('veh.mode', change);
+    _vehicleApproach.reset();
+  }
+
+  /// T232: 차량 검출 → 다가옴 판정 → 알림. 검출기는 차량 파악 모드([VehicleMode] —
+  /// 횡단보도 상태가 된 뒤, 벗어나고 10초까지)에서만 돈다. 처리 프레임 5개 중 2번째(1·6)에
+  /// 건다 — 분류기(0·5)·각도(3)·위치(7)·노면(9)과 겹치지 않게. 모델은 다른 isolate에서
+  /// 돌고, 아직 돌고 있으면 이번 차례는 건너뛴다.
   void _updateVehicle(CameraImage image) {
     if (!_vehicleAlertEnabled || !_vehicleDetector.isReady) return;
+    final change = _vehicleMode.update(_guidanceLabel, DateTime.now());
+    if (change != null) {
+      EventLog.instance.log('veh.mode', change);
+      if (change['on'] == false) _vehicleApproach.reset();
+    }
+    if (!_vehicleMode.active) return;
     _vehicleFrameCount++;
     if (_vehicleFrameCount % 5 != 1 || _vehicleDetector.busy) return;
     // shortcut: 가로 장착(개발 설정)도 세로 시야각을 쓴다 — 가로 장착을 다시 쓰면 긴 변 시야각으로.
@@ -927,7 +942,11 @@ class _CameraScreenState extends State<CameraScreen>
     unawaited(_vehicleDetector
         .detect(image, _modelRotations.upright)
         .then((d) {
-      if (d == null || !mounted || _pausedForSettings || !_vehicleAlertEnabled) {
+      if (d == null ||
+          !mounted ||
+          _pausedForSettings ||
+          !_vehicleAlertEnabled ||
+          !_vehicleMode.active) {
         return;
       }
       final now = DateTime.now();
@@ -935,19 +954,15 @@ class _CameraScreenState extends State<CameraScreen>
           d.boxes, d.totalMs, d.infMs, d.preMs, now);
       if (summary != null) EventLog.instance.log('veh', summary);
       final state = _guidanceLabel;
-      final still = _feedback.isStillAt(now);
-      final alert = _vehicleApproach.update(d.boxes, now,
-          gate: VehicleApproach.gateOpen(state, still), hfovDeg: hfov);
+      final alert =
+          _vehicleApproach.update(d.boxes, now, gate: true, hfovDeg: hfov);
       if (alert == null) return;
       EventLog.instance.log('veh.alert', {
         'kind': alert.kind.name,
         'clock': alert.clock,
-        'ar': alert.areaRatio == null
-            ? null
-            : double.parse(alert.areaRatio!.toStringAsFixed(2)),
+        'ar': double.parse(alert.areaRatio.toStringAsFixed(2)),
         'h': double.parse(alert.heightRatio.toStringAsFixed(3)),
         'st': state,
-        'still': still,
       });
       unawaited(_feedback.vehicleAlert(alert.kind, alert.clock));
     }, onError: (Object e) {

@@ -565,7 +565,7 @@ class AppStrings {
     settingsPowerSaveNote: '켜면 화면에 화살표만 표시합니다(카메라 화면 없음). '
         '끄면 카메라 화면도 함께 보여줍니다 — 배터리를 더 씁니다.',
     settingsVehicleAlertLabel: '차량 접근 알림',
-    settingsVehicleAlertNote: '횡단보도 앞·위에 있거나 멈춰 서 있을 때 다가오는 차·오토바이·'
+    settingsVehicleAlertNote: '횡단보도를 인식한 뒤(벗어나고 10초까지) 다가오는 차·오토바이·'
         '자전거를 시계 방향으로 알려줍니다.',
     settingsExperimentalSectionHeader: '실험 기능',
     settingsSurfaceGuidanceLabel: '노면 안내 (실험)',
@@ -764,8 +764,9 @@ class AppStrings {
     settingsPowerSaveNote: 'On: shows arrows only (no camera view). '
         'Off: also shows the camera view — uses more battery.',
     settingsVehicleAlertLabel: 'Vehicle approach alerts',
-    settingsVehicleAlertNote: 'At or on a crosswalk, or while standing still, '
-        'announces approaching cars, motorcycles and bicycles by clock direction.',
+    settingsVehicleAlertNote: 'Once a crosswalk is recognized (until 10 s after '
+        'leaving it), announces approaching cars, motorcycles and bicycles by '
+        'clock direction.',
     settingsExperimentalSectionHeader: 'Experimental',
     settingsSurfaceGuidanceLabel: 'Surface guidance (experimental)',
     settingsSurfaceGuidanceNote: 'Announces guide blocks and roads. '
