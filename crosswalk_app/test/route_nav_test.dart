@@ -134,6 +134,96 @@ void main() {
     expect(l.count, 20);
   });
 
+  group('T230 안내 하나씩·횡단보도 도착·시계 방향', () {
+    // 북쪽 직선 150m에 횡단보도(40m)·왼쪽(50m)·오른쪽(60m)이 붙어 있는 길.
+    Map<String, dynamic> straight(List<(double, int)> guides) => {
+          'features': [
+            line([
+              [lon0, lat0],
+              [lon0, lat0 + 150 / 110540],
+            ]),
+            for (final g in guides) pt(lat0 + g.$1 / 110540, lon0, g.$2),
+          ]
+        };
+
+    test('다음 안내점 하나만 — 지나기 전엔 뒤 점을 말하지 않는다', () {
+      final n = NavGuide(RouteGeometry.fromTmap(
+          straight([(40, 211), (50, 12), (60, 13)])));
+      expect(n.message(5, ko), '40미터 앞 횡단보도');
+      expect(n.message(6, ko), isNull); // 종전엔 '40미터 앞 왼쪽'까지 이어서 말함
+      expect(n.message(30, ko), '횡단보도를 건너세요');
+      expect(n.message(40, ko), isNull); // 횡단보도를 지나기 전
+      expect(n.message(46, ko), '왼쪽으로 도세요');
+      expect(n.message(52, ko), isNull);
+      expect(n.message(56, ko), '오른쪽으로 도세요');
+    });
+
+    test('나침반이 있으면 지점 안내를 지금 몸 기준 시계 방향으로', () {
+      // 북쪽 100m 뒤 서쪽으로 꺾는 길(geo).
+      expect(NavGuide(RouteGeometry.fromTmap(geo)).message(90, ko, heading: 0),
+          '9시 방향으로 도세요');
+      expect(NavGuide(RouteGeometry.fromTmap(geo)).message(90, ko, heading: 270),
+          '이 방향으로 가세요');
+      expect(
+          NavGuide(RouteGeometry.fromTmap(straight([(40, 212)])))
+              .message(35, ko, heading: 0),
+          '횡단보도, 12시 방향으로 건너세요');
+      expect(
+          NavGuide(RouteGeometry.fromTmap(straight([(40, 212)]))).message(35, ko),
+          '왼쪽 횡단보도를 건너세요');
+    });
+
+    test('clockOf: 0°=12시, 오른쪽 +', () {
+      expect([0, 14, 46, 60, 90, 180, -60, -90].map((a) => clockOf(a.toDouble())),
+          [12, 12, 2, 2, 3, 6, 10, 9]);
+    });
+
+    test('targetBearing·turnPending', () {
+      final n = NavGuide(RouteGeometry.fromTmap(geo));
+      expect(n.targetBearing(10), closeTo(0, 1)); // 북쪽
+      expect(n.turnPending(85), isTrue); // 15m 앞 회전, 아직 안 말함
+      n.message(90, ko);
+      expect(n.turnPending(90), isFalse);
+      expect(n.targetBearing(92), closeTo(270, 1)); // 말한 회전 뒤 서쪽
+    });
+  });
+
+  group('T230 나침반·방향 확인', () {
+    test('compassHeading: 세운 폰 후면이 자북 -> 진북 351.5°(편각 -8.5)', () {
+      expect(compassHeading([0, 9.8, 0], [0, 0, -30]), closeTo(351.5, 0.1));
+      expect(compassHeading([0, 0, 0], [0, 0, -30]), isNull);
+    });
+
+    test('circularStats·pickHeading: 퍼짐 크면 GPS', () {
+      final st = circularStats([350, 10])!;
+      expect(angleDiff(st.mean, 0).abs(), lessThan(0.01));
+      expect(st.spread, lessThan(15));
+      expect(pickHeading(st, 90), (heading: st.mean, src: 'compass'));
+      expect(pickHeading(circularStats([0, 90, 180]), 90),
+          (heading: 90.0, src: 'gps'));
+      expect(pickHeading(null, null), (heading: null, src: 'none'));
+    });
+
+    test('HeadingCheck: 돈 뒤 맞으면 확인 1번, 걷는 중 어긋나면 시계 방향', () {
+      final c = HeadingCheck();
+      final t0 = DateTime(2026, 12, 11, 12);
+      String? at(int ms, double h, {bool walking = false, bool hold = false}) =>
+          c.update(t0.add(Duration(milliseconds: ms)),
+              heading: h, target: 90, walking: walking, hold: hold, lang: ko);
+      c.noteTurn(t0);
+      expect(at(0, 80), isNull);
+      expect(at(1600, 85), '맞는 방향입니다');
+      expect(at(2000, 85), isNull); // 한 번만
+      // 걷는 중 0°(목표 90°) 4초 -> "길은 3시 방향입니다", 15초 안엔 다시 안 함.
+      expect(at(3000, 0, walking: true), isNull);
+      expect(at(7100, 0, walking: true), '길은 3시 방향입니다');
+      expect(at(12000, 0, walking: true), isNull);
+      // 서 있으면(walking false)·횡단 중(hold)엔 말하지 않는다.
+      expect(at(30000, 0), isNull);
+      expect(at(40000, 0, walking: true, hold: true), isNull);
+    });
+  });
+
   test('T204 미니맵 방향: 걷는 중엔 GPS, 서면 직전 값, 처음엔 null', () {
     expect(gpsHeading(1.2, 90, null), 90);
     expect(gpsHeading(0.3, 90, 45), 45);
