@@ -202,6 +202,9 @@ class AppStrings {
   final String settingsBatterySectionHeader;
   final String settingsPowerSaveLabel;
   final String settingsPowerSaveNote;
+  // T232: 다가오는 차량 알림 켜기/끄기(기본 켜짐).
+  final String settingsVehicleAlertLabel;
+  final String settingsVehicleAlertNote;
   // T104: 실험 기능 — 노면 안내 켜기/끄기(기본 꺼짐).
   final String settingsExperimentalSectionHeader;
   final String settingsSurfaceGuidanceLabel;
@@ -397,6 +400,8 @@ class AppStrings {
     required this.settingsBatterySectionHeader,
     required this.settingsPowerSaveLabel,
     required this.settingsPowerSaveNote,
+    required this.settingsVehicleAlertLabel,
+    required this.settingsVehicleAlertNote,
     required this.settingsExperimentalSectionHeader,
     required this.settingsSurfaceGuidanceLabel,
     required this.settingsSurfaceGuidanceNote,
@@ -559,6 +564,9 @@ class AppStrings {
     settingsPowerSaveLabel: '배터리 절약 모드',
     settingsPowerSaveNote: '켜면 화면에 화살표만 표시합니다(카메라 화면 없음). '
         '끄면 카메라 화면도 함께 보여줍니다 — 배터리를 더 씁니다.',
+    settingsVehicleAlertLabel: '차량 접근 알림',
+    settingsVehicleAlertNote: '횡단보도를 인식한 뒤(벗어나고 10초까지) 다가오는 차·오토바이·'
+        '자전거를 시계 방향으로 알려줍니다.',
     settingsExperimentalSectionHeader: '실험 기능',
     settingsSurfaceGuidanceLabel: '노면 안내 (실험)',
     settingsSurfaceGuidanceNote: '점자블록·차도를 음성으로 알려줍니다. '
@@ -755,6 +763,10 @@ class AppStrings {
     settingsPowerSaveLabel: 'Battery saver',
     settingsPowerSaveNote: 'On: shows arrows only (no camera view). '
         'Off: also shows the camera view — uses more battery.',
+    settingsVehicleAlertLabel: 'Vehicle approach alerts',
+    settingsVehicleAlertNote: 'Once a crosswalk is recognized (until 10 s after '
+        'leaving it), announces approaching cars, motorcycles and bicycles by '
+        'clock direction.',
     settingsExperimentalSectionHeader: 'Experimental',
     settingsSurfaceGuidanceLabel: 'Surface guidance (experimental)',
     settingsSurfaceGuidanceNote: 'Announces guide blocks and roads. '
