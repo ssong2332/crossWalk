@@ -149,8 +149,8 @@ void main() {
     test('다음 안내점 하나만 — 지나기 전엔 뒤 점을 말하지 않는다', () {
       final n = NavGuide(RouteGeometry.fromTmap(
           straight([(40, 211), (50, 12), (60, 13)])));
-      expect(n.message(5, ko), '40미터 앞 횡단보도');
-      expect(n.message(6, ko), isNull); // 종전엔 '40미터 앞 왼쪽'까지 이어서 말함
+      expect(n.message(8, ko), '30미터 앞 횡단보도'); // 32m 앞
+      expect(n.message(9, ko), isNull); // 종전엔 '40미터 앞 왼쪽'까지 이어서 말함
       expect(n.message(30, ko), '횡단보도를 건너세요');
       expect(n.message(40, ko), isNull); // 횡단보도를 지나기 전
       expect(n.message(46, ko), '왼쪽으로 도세요');
