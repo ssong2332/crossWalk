@@ -119,10 +119,90 @@ class RouteGeometry {
     }
     return best;
   }
+
+  /// 진행 거리 [s]의 경로 위 점(경로 밖이면 양 끝).
+  math.Point<double> pointAt(double s) {
+    if (pts.length < 2) return pts.isEmpty ? const math.Point(0, 0) : pts.first;
+    var i = 0;
+    while (i < pts.length - 2 && cum[i + 1] < s) {
+      i++;
+    }
+    final seg = cum[i + 1] - cum[i];
+    final t = seg <= 0 ? 0.0 : ((s - cum[i]) / seg).clamp(0.0, 1.0);
+    final a = pts[i], b = pts[i + 1];
+    return math.Point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+  }
+
+  /// T230: [s]에서 [ahead]m 앞 경로 점을 보는 방위(도, 진북 0 · 시계방향 +).
+  /// 꺾이는 곳 바로 앞뒤에서 한 꼭짓점 방위가 튀지 않게 앞 점을 본다.
+  double bearingAhead(double s, double ahead) {
+    final a = pointAt(s), b = pointAt(s + ahead);
+    if (a.distanceTo(b) < 0.5) return 0;
+    return normDeg(math.atan2(b.x - a.x, b.y - a.y) * 180 / math.pi);
+  }
 }
+
+double normDeg(double deg) => (deg % 360 + 360) % 360;
+
+/// [a] - [b]를 -180~180으로.
+double angleDiff(double a, double b) => (a - b + 540) % 360 - 180;
+
+/// 한국의 자기 편각(진북 기준, 서쪽 음수).
+/// shortcut: 전국 고정값 -8.5도(추정, T198 때와 같음), 지역별 오차가 문제되면 위경도로 계산한다.
+const double kMagneticDeclinationDeg = -8.5;
+
+/// T230(사용자 결정 2026-12-11, T203에서 뺀 것 복원): 중력·자기장(기기 좌표)으로
+/// 후면 카메라가 보는 방향의 방위(진북, 도). 계산 불가면 null.
+double? compassHeading(List<double> g, List<double> m) {
+  // Android SensorManager.getRotationMatrix와 같은 방식: E = m × g, N = g × E.
+  var ex = m[1] * g[2] - m[2] * g[1];
+  var ey = m[2] * g[0] - m[0] * g[2];
+  var ez = m[0] * g[1] - m[1] * g[0];
+  final en = math.sqrt(ex * ex + ey * ey + ez * ez);
+  final gn = math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+  if (en < 0.1 || gn < 0.1) return null;
+  ex /= en;
+  ey /= en;
+  ez /= en;
+  final ax = g[0] / gn, ay = g[1] / gn;
+  // N = g × E. 후면 카메라 방향은 기기 -Z라 E·N의 z 성분만 쓴다.
+  final nz = ax * ey - ay * ex;
+  final east = -ez, north = -nz;
+  return normDeg(
+      math.atan2(east, north) * 180 / math.pi + kMagneticDeclinationDeg);
+}
+
+/// 방위 표본들의 원형 평균(도)과 퍼짐(도). 표본이 없으면 null.
+({double mean, double spread})? circularStats(List<double> degs) {
+  if (degs.isEmpty) return null;
+  var c = 0.0, s = 0.0;
+  for (final d in degs) {
+    c += math.cos(d * math.pi / 180);
+    s += math.sin(d * math.pi / 180);
+  }
+  final r = math.sqrt(c * c + s * s) / degs.length;
+  final spread = r >= 1 ? 0.0 : math.sqrt(-2 * math.log(r)) * 180 / math.pi;
+  return (mean: normDeg(math.atan2(s, c) * 180 / math.pi), spread: spread);
+}
+
+/// 나침반을 믿는 퍼짐 상한(도). 넘으면(흔들림·자기 교란) GPS 방향으로.
+const double kCompassMaxSpreadDeg = 25;
+
+/// T230: 상대 각도(도, 오른쪽 +)를 시계 방향 1~12시로(0도 = 12시).
+int clockOf(double rel) {
+  final h = (normDeg(rel) / 30).round() % 12;
+  return h == 0 ? 12 : h;
+}
+
+String clockPhrase(int h, AppLanguage lang) =>
+    lang == AppLanguage.ko ? '$h시 방향' : "$h o'clock";
 
 /// 회전 안내인 turnType(12~19, 15 없음). 지점 안내까지 두 번 말한다.
 bool isTurnType(int t) => t == 12 || t == 13 || t == 14 || (t >= 16 && t <= 19);
+
+/// T230: 횡단보도 안내점(211~217). 예고만 하던 것을 도착 때도 말한다(12/11 실기기:
+/// 횡단보도 앞 80초 동안 건널지 안내 없음).
+bool isCrosswalkType(int t) => t >= 211 && t <= 217;
 
 /// 판정표: turnType -> 말할 이름. null이면 말하지 않는다(11 직진, 1~7, 233,
 /// 184~189 경유지, 200 출발, 201 목적지 — 목적지는 거리로 따로).
@@ -161,12 +241,37 @@ String turnPreMessage(double ahead, int t, AppLanguage lang) {
   return lang == AppLanguage.ko ? '$r미터 앞 $p' : '$p in $r meters';
 }
 
-String turnAtMessage(int t, AppLanguage lang) {
+/// 지점 안내. T230: [clock](나침반으로 잰, 지금 몸 기준 갈 방향)이 있으면 티맵의
+/// 왼쪽·오른쪽 대신 그것을 말한다 — 12/11 실기기에서 "오른쪽으로 도세요" 뒤 가게로 들어감.
+String turnAtMessage(int t, AppLanguage lang, {int? clock}) {
   final ko = lang == AppLanguage.ko;
+  if (isCrosswalkType(t)) {
+    if (clock != null) {
+      return ko
+          ? '횡단보도, ${clockPhrase(clock, lang)}으로 건너세요'
+          : "Cross the crosswalk at ${clockPhrase(clock, lang)}";
+    }
+    return ko ? '${turnPhrase(t, lang)!}를 건너세요' : 'Cross the ${turnPhrase(t, lang)!}';
+  }
+  if (clock != null) {
+    if (clock == 12) return ko ? '이 방향으로 가세요' : 'Go this way';
+    return ko
+        ? '${clockPhrase(clock, lang)}으로 도세요'
+        : 'Turn to ${clockPhrase(clock, lang)}';
+  }
   if (t == 14) return ko ? '뒤로 도세요' : 'Turn around now';
   final p = turnPhrase(t, lang)!;
   return ko ? '$p으로 도세요' : 'Turn $p now';
 }
+
+/// T230: 돈 뒤 맞는 방향을 보고 있을 때.
+String headingOkMessage(AppLanguage lang) =>
+    lang == AppLanguage.ko ? '맞는 방향입니다' : 'Right direction';
+
+/// T230: 걷는 방향이 경로와 크게 다를 때.
+String headingOffMessage(int clock, AppLanguage lang) => lang == AppLanguage.ko
+    ? '길은 ${clockPhrase(clock, lang)}입니다'
+    : "The route is at ${clockPhrase(clock, lang)}";
 
 String arrivedMessage(AppLanguage lang) =>
     lang == AppLanguage.ko ? '목적지 근처입니다' : 'Near your destination';
@@ -179,17 +284,27 @@ String rerouteFailedMessage(AppLanguage lang) => lang == AppLanguage.ko
     ? '새 경로를 찾지 못했습니다'
     : 'Could not find a new route';
 
+/// 지점 안내를 하는 안내점(회전·횡단보도).
+bool _hasAt(int t) => isTurnType(t) || isCrosswalkType(t);
+
 /// 진행 거리로 안내 문장을 정한다. 같은 지점의 예고·지점 안내는 한 번씩.
+/// T230: 다음 안내점 **하나만** 본다 — 그 점을 지나기 전엔 뒤 점을 말하지 않는다
+/// (12/11 실기기: 19초에 예고 4개, 두 번째 횡단보도 건너기 전에 "오른쪽으로 도세요").
 class NavGuide {
   final RouteGeometry geo;
   final _pre = <int>{};
   final _at = <int>{};
   bool arrived = false;
+
+  /// 마지막으로 지점 안내를 한 안내점 번호(방향 확인용).
+  int? lastAt;
   NavGuide(this.geo);
 
   /// 이번 위치에서 말할 문장. 횡단 중이면 보류(표시하지 않으므로 다음 위치에서
   /// 남은 거리로 다시 정한다 — 늦은 말을 쌓지 않는다).
-  String? message(double s, AppLanguage lang, {bool onCrosswalk = false}) {
+  /// [heading]: 지금 몸이 보는 방위(나침반). 있으면 지점 안내를 시계 방향으로.
+  String? message(double s, AppLanguage lang,
+      {bool onCrosswalk = false, double? heading}) {
     if (arrived) return null;
     if (geo.length - s <= kArriveM) {
       arrived = true;
@@ -201,19 +316,43 @@ class NavGuide {
       if (turnPhrase(g.turnType, lang) == null) continue;
       final ahead = g.s - s;
       if (ahead < -kPassedM) continue;
-      if (isTurnType(g.turnType) && ahead <= kTurnAtM) {
-        if (_at.add(i)) {
-          _pre.add(i);
-          return turnAtMessage(g.turnType, lang);
-        }
-        continue;
+      if (_hasAt(g.turnType) && ahead <= kTurnAtM) {
+        if (!_at.add(i)) return null; // 이 점을 지날 때까지 다음 점은 기다린다.
+        _pre.add(i);
+        lastAt = i;
+        final clock = heading == null || g.turnType == 14
+            ? null
+            : clockOf(angleDiff(geo.bearingAhead(g.s, 10), heading));
+        return turnAtMessage(g.turnType, lang, clock: clock);
       }
       if (ahead <= kTurnPreM && _pre.add(i)) {
         return turnPreMessage(ahead, g.turnType, lang);
       }
-      if (ahead > kTurnPreM) break;
+      return null;
     }
     return null;
+  }
+
+  /// T230: 방향 확인의 목표 방위. 지점 안내를 한 점을 아직 지나지 않았으면 그 점 뒤
+  /// 경로, 아니면 지금 위치 앞 15m.
+  double targetBearing(double s) {
+    final i = lastAt;
+    if (i != null && geo.guides[i].s - s >= -kPassedM) {
+      return geo.bearingAhead(geo.guides[i].s, 10);
+    }
+    return geo.bearingAhead(s, 15);
+  }
+
+  /// T230: 아직 말하지 않은 지점 안내가 20m 안에 있으면 방향 확인을 쉰다(곧 꺾일
+  /// 길을 "벗어났다"고 하지 않게).
+  bool turnPending(double s) {
+    for (var i = 0; i < geo.guides.length; i++) {
+      final g = geo.guides[i];
+      final ahead = g.s - s;
+      if (ahead < -kPassedM || !_hasAt(g.turnType)) continue;
+      return ahead <= 20 && !_at.contains(i);
+    }
+    return false;
   }
 
   /// 아직 지나지 않은 다음 회전 안내점(미니맵 밑 글자용).
@@ -226,9 +365,82 @@ class NavGuide {
 }
 
 /// T204 미니맵 방향: 걷는 중(0.8m/s 이상, 추정)이면 GPS 진행 방향, 아니면 직전
-/// 값을 유지(null이면 북쪽 위). 나침반은 쓰지 않는다(T203에서 삭제).
+/// 값을 유지(null이면 북쪽 위). T230부터는 나침반이 안정적일 때 나침반이 먼저다([pickHeading]).
 double? gpsHeading(double speed, double heading, double? last) =>
     speed >= 0.8 && heading >= 0 ? heading : last;
+
+/// T230(사용자 결정 2026-12-11): 몸을 돌리면 바로 반영되게 나침반 먼저. 표본 퍼짐이
+/// [kCompassMaxSpreadDeg]를 넘으면(흔들림·자기 교란) GPS 방향.
+({double? heading, String src}) pickHeading(
+    ({double mean, double spread})? compass, double? gps) {
+  if (compass != null && compass.spread <= kCompassMaxSpreadDeg) {
+    return (heading: compass.mean, src: 'compass');
+  }
+  return (heading: gps, src: gps == null ? 'none' : 'gps');
+}
+
+/// T230: 몸이 향한 방향과 경로 방향을 비교해 말한다.
+/// - 지점 안내 뒤 20초 안에 목표 ±30° 안을 1.5초 보면 "맞는 방향입니다" 한 번.
+/// - 걷는 중(GPS 0.5m/s 이상) 목표와 60°보다 크게 4초 어긋나면 "길은 N시 방향입니다",
+///   15초에 한 번까지. 횡단 중·곧 꺾일 곳에서는 쉰다.
+class HeadingCheck {
+  static const okDeg = 30.0, offDeg = 60.0;
+  static const okHold = Duration(milliseconds: 1500);
+  static const offHold = Duration(seconds: 4);
+  static const offGap = Duration(seconds: 15);
+  static const confirmWindow = Duration(seconds: 20);
+
+  DateTime? _turnAt, _okSince, _offSince, _offSaidAt;
+
+  /// 지점 안내를 막 했다.
+  void noteTurn(DateTime now) {
+    _turnAt = now;
+    _okSince = null;
+    _offSince = null;
+  }
+
+  String? update(DateTime now,
+      {required double? heading,
+      required double target,
+      required bool walking,
+      required bool hold,
+      required AppLanguage lang}) {
+    if (heading == null || hold) {
+      _okSince = null;
+      _offSince = null;
+      return null;
+    }
+    final rel = angleDiff(target, heading);
+    final t = _turnAt;
+    if (t != null) {
+      if (now.difference(t) > confirmWindow) {
+        _turnAt = null;
+      } else if (rel.abs() <= okDeg) {
+        _okSince ??= now;
+        if (now.difference(_okSince!) >= okHold) {
+          _turnAt = null;
+          _okSince = null;
+          return headingOkMessage(lang);
+        }
+      } else {
+        _okSince = null;
+      }
+    }
+    if (!walking || rel.abs() <= offDeg) {
+      _offSince = null;
+      return null;
+    }
+    _offSince ??= now;
+    final said = _offSaidAt;
+    if (now.difference(_offSince!) >= offHold &&
+        (said == null || now.difference(said) >= offGap)) {
+      _offSaidAt = now;
+      _offSince = null;
+      return headingOffMessage(clockOf(rel), lang);
+    }
+    return null;
+  }
+}
 
 /// 경로 이탈: 정확도 좋은 위치가 [kOffRouteM]보다 3번 연속, 10초 이상 멀면 true.
 class OffRouteDetector {
