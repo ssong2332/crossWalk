@@ -126,7 +126,6 @@ class AngleEstimator {
   /// src(y, H-1-x)`)과 동일한 관례를 따른다 — 즉 시계방향이다.
   /// 회전 방향이 틀리면 각도가 90/180도 어긋나므로 순수 함수로 분리해
   /// 단위 테스트로 고정한다.
-  @visibleForTesting
   static List<int> sensorCoord(
     int dx,
     int dy,
@@ -147,7 +146,6 @@ class AngleEstimator {
   }
 
   /// 회전 후(=화면) 이미지의 크기. 90/270도에서는 가로세로가 바뀐다.
-  @visibleForTesting
   static List<int> displaySize(int rotationDegrees, int w, int h) {
     final r = rotationDegrees % 360;
     return (r == 90 || r == 270) ? [h, w] : [w, h];

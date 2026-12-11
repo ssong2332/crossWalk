@@ -74,6 +74,8 @@ class SettingsScreen extends StatefulWidget {
     this.vibModuleStrength = VibModuleProtocol.defaultStrength,
     this.onVibModuleStrengthChanged,
     this.onVibModuleTest,
+    this.vehicleAlertEnabled = true,
+    this.onVehicleAlertChanged,
   });
 
   final FeedbackService feedback;
@@ -138,6 +140,10 @@ class SettingsScreen extends StatefulWidget {
   final ValueChanged<int>? onVibModuleStrengthChanged;
   final ValueChanged<String>? onVibModuleTest;
 
+  // T232: 차량 접근 알림(기본 켬). 콜백이 없으면 스위치를 그리지 않는다.
+  final bool vehicleAlertEnabled;
+  final ValueChanged<bool>? onVehicleAlertChanged;
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -171,6 +177,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _vibModule;
   late bool _vibModuleWithPhone;
   late int _vibModuleStrength;
+  late bool _vehicleAlert;
 
   @override
   void initState() {
@@ -192,6 +199,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _vibModule = widget.vibModuleEnabled;
     _vibModuleWithPhone = widget.vibModuleWithPhone;
     _vibModuleStrength = widget.vibModuleStrength;
+    _vehicleAlert = widget.vehicleAlertEnabled;
   }
 
   void _selectLanguage(AppLanguage language) {
@@ -228,6 +236,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void _togglePowerSave(bool value) {
     setState(() => _powerSaveMode = value);
     widget.onPowerSaveModeChanged(value);
+  }
+
+  void _toggleVehicleAlert(bool value) {
+    setState(() => _vehicleAlert = value);
+    widget.onVehicleAlertChanged?.call(value);
   }
 
   void _toggleSurfaceGuidance(bool value) {
@@ -688,6 +701,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
           ),
+          if (widget.onVehicleAlertChanged != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: SwitchListTile(
+                value: _vehicleAlert,
+                onChanged: _toggleVehicleAlert,
+                activeColor: _colorAccent,
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  _strings.settingsVehicleAlertLabel,
+                  style: const TextStyle(color: Colors.white70),
+                ),
+                subtitle: Text(
+                  _strings.settingsVehicleAlertNote,
+                  style: const TextStyle(color: Colors.white70, fontSize: 16),
+                ),
+              ),
+            ),
           _buildSectionHeader(_strings.settingsBatterySectionHeader),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),

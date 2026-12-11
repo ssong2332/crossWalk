@@ -11,6 +11,7 @@ import 'event_log.dart';
 import 'direction_resolver.dart';
 import 'stillness_detector.dart';
 import 'surface_guide.dart';
+import 'vehicle_approach.dart';
 import 'vib_module.dart';
 import 'vibration_level_dwell.dart';
 
@@ -2236,6 +2237,19 @@ class FeedbackService {
   /// T230: 길 안내(nav)·장애물 등 긴급도 진동 한 번. 기록은 `vib`(kind 그대로).
   Future<void> vibrateUrgency(Urgency u, String kind) =>
       _surfaceVibrate(kind, urgencyPattern(u));
+
+  /// T232: 다가오는 차량 안내. 차 = P0 danger + 긴급 진동, 오토바이·자전거 = P1 + 경고 진동.
+  /// danger인 까닭(AudioPolicy.decide): 이탈 경고(deviation)를 끊을 수 있으면서 이탈 경고에
+  /// 되끊기지 않는 유일한 순위 — 바로 앞을 지나는 차는 차도 진입과 같은 외부 위험이다.
+  /// requestedAt을 넘기지 않는다(P0 TTL 1초).
+  Future<void> vehicleAlert(VehicleKind kind, int clock) async {
+    final message = vehicleMessage(kind, clock, _language);
+    final car = kind == VehicleKind.car;
+    unawaited(_speak(message,
+        priority: car ? FeedbackPriority.p0 : FeedbackPriority.p1,
+        rank: P0Rank.danger));
+    await vibrateUrgency(car ? Urgency.urgent : Urgency.warn, 'vehicle');
+  }
 
   /// 노면 안내 진동 한 번(T104·T153). [kind]는 road·line_on.
   Future<void> _surfaceVibrate(String kind, List<int> pattern) async {
