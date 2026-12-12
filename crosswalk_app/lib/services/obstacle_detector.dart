@@ -22,6 +22,7 @@ class ObstacleDetection {
 
 /// T233: 장애물 검출(T230 1회차 `runs/r1/weights/last.onnx`, ultralytics 8.4.67 yolo11n,
 /// 입력 1x3x416x416, 출력 1x14x3549 = cx·cy·w·h(416 입력 픽셀) + 10종 점수, NMS 없음).
+/// 모델 파일은 opset 17·IR 8로 다시 뽑은 것(앱 onnxruntime 1.15.1이 opset 20을 못 읽음, T43과 같은 문제).
 /// 전처리·후처리는 ultralytics와 같게(`train/obstacle_t230/onnx_vs_pt_t233.py`로 대조,
 /// 검증 사진 66장 상자 124/124 일치, 좌표차 0.00 px — rect=False 기준):
 /// 똑바로 선 세로 화면을 비율 유지 축소 + **가운데** 114 회색 채움(LetterBox center),
