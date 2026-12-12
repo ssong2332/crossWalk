@@ -49,8 +49,8 @@
 | `log.on` / `log.off` | 설정에서 기록을 켬/끔 | — | `event_log.dart` `setEnabled` |
 | `log.share` | 기록 보내기 | `files`(개수), `status`(공유 창 결과) 또는 `err` | `camera_screen.dart` `_shareEventLog` |
 | `app.life` | 앱 생명주기 변화 | `state`(resumed/inactive/hidden/paused/detached) | `camera_screen.dart` `didChangeAppLifecycleState` |
-| `set` | 설정 변경 | `key`(lang/speechRate/vibrationMs/surface/caution/cwGate/torch/powerSave/ultraWide/mount/frameSave, T153: vibModule/vibModuleWithPhone/vibModuleStrength), `value`. `mount`면 `rot`(각도·위치·노면 입력 회전)·`crot`(분류기 입력 회전)도 | `feedback_service.dart`, `camera_screen.dart` |
-| `model` | 모델 불러오기 | `name`(cls/angle/pos/surface/veh), `ok`, `dur`(ms) 또는 `err` | `camera_screen.dart` `_initCamera`, `_setSurfaceEnabled` |
+| `set` | 설정 변경 | `key`(lang/speechRate/vibrationMs/surface/caution/cwGate/torch/powerSave/ultraWide/mount/frameSave, T153: vibModule/vibModuleWithPhone/vibModuleStrength, T233: obstacle), `value`. `mount`면 `rot`(각도·위치·노면 입력 회전)·`crot`(분류기 입력 회전)도 | `feedback_service.dart`, `camera_screen.dart` |
+| `model` | 모델 불러오기 | `name`(cls/angle/pos/surface/veh/obs), `ok`, `dur`(ms) 또는 `err` | `camera_screen.dart` `_initCamera`, `_setSurfaceEnabled` |
 | `camera` | 카메라 스트림 시작 | `ok`, `sensor`(센서 회전), `pw`·`ph`(미리보기 폭·높이 숫자 — 2026-10-21 전 기록은 `preview` 문자열이고 릴리스에서 "Instance of 'Size'"로 찍혀 쓸 수 없음), `zoomMin`·`zoomMax`, `cams` | `camera_screen.dart` `_initCamera` |
 | `camera.frame` | 카메라를 연 뒤 첫 프레임 (B안 ①) | `iw`·`ih`(이미지 스트림 실제 폭·높이, 센서 방향), `fmt` | `camera_screen.dart` `_onFrame` |
 | `zoomSet` | 초광각 설정을 켬·끔, 또는 켠 채로 카메라를 다시 엶 (B안 ①) | `req`(요청 줌), `ok`, `zoomMin`, `why`(unsupported = 최소 줌 ≥ 1·못 읽음) 또는 `err`(예외·플러그인 에러 스트림 내용). `ok`는 "요청이 거절되지 않음"까지만 뜻한다 — 렌즈가 실제로 바뀌었는지는 저장 프레임으로 판정 | `camera_screen.dart` `_applyUltraWide` |
@@ -113,6 +113,7 @@
 | `walk.pos` / `walk.heading` | T230: 경로 안내 중 5초마다 진행 상태(안내가 왜 안 나왔는지 보려고), 방향 확인 음성("맞는 방향입니다"·"길은 N시 방향입니다"). `walk.turn`에 `hsrc` 추가 | `s`(진행 m)·`d`(경로선까지 m)·`acc`(GPS 정확도 m)·`spd`(m/s)·`hdg`(방위°)·`hsrc`(compass\|gps\|none)·`next`(다음 회전까지 m)·`type`(turnType) / `text` — **좌표는 남기지 않는다** | `walk_info.dart` |
 | `veh` / `veh.alert` | T232 차량 검출: 1초 요약(검출마다 남기지 않음) / 다가오는 차량 알림 한 건 | `n`(검출 횟수)·`car`·`moto`·`bike`(한 프레임 최대 수)·`h`(최대 상자 높이 / 화면)·`ms`(전처리~결과 최대 ms)·`inf`(모델 최대 ms, 다른 isolate)·`pre`(전처리 최대 ms)·`ui`(ms − inf 최대 = UI isolate를 막은 시간) / `kind`(car\|motorcycle\|bicycle)·`clock`(1~12)·`ar`(1초 안 넓이 배율)·`h`(높이 비율)·`st`(판정 상태) — **좌표·사진은 남기지 않는다** | `camera_screen.dart` |
 | `veh.mode` | T232 차량 파악 모드 켜짐/꺼짐 — 횡단보도 상태(approach·front·left·right·hold)가 되면 켜고, 벗어난 뒤 10초 지나면 끈다(서 있기만 해서는 켜지 않음). 검출기는 켜졌을 때만 돈다 | `on`(true\|false)·`why`(켤 때: 켠 상태 / 끌 때: `timeout`·`setting`(설정 끔)·`resume`(설정 화면에서 돌아옴))·`st`(timeout일 때 그때 상태) | `camera_screen.dart` |
+| `obs.inf` / `obs.alert` | T233 장애물 검출: 5초 요약(검출마다 남기지 않음) / 가까운 볼라드·사람 진동 한 건(진동은 `vib` kind=obstacle) | `n`(검출 횟수)·`ms`(전처리~결과 최대 ms)·`inf`(모델 최대 ms, 다른 isolate)·`pre`(전처리 최대 ms, UI isolate) / `kind`(bollard\|person)·`side`(left\|front\|right — 상자 중심이 화면 가로 3등분 중 어디)·`h`(상자 높이 / 화면)·`s`(점수) — **좌표·사진·위치정보는 남기지 않는다** | `camera_screen.dart` `_updateObstacle` |
 
 ## 5. 쓰는 법
 

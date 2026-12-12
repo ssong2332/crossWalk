@@ -29,11 +29,14 @@ import '../services/angle_estimator.dart';
 import '../services/position_estimator.dart';
 import '../services/vehicle_approach.dart';
 import '../services/vehicle_detector.dart';
+import '../services/obstacle_alert.dart';
+import '../services/obstacle_detector.dart';
 import '../services/ground_projection.dart';
 import '../services/stripe_direction_estimator.dart';
 import '../services/score_timeline.dart';
 import '../services/share_picker.dart';
 import '../widgets/haptic_score.dart';
+import '../widgets/obstacle_overlay.dart';
 import '../widgets/route_overlay.dart';
 import '../widgets/walk_info_section.dart';
 import '../widgets/slab_guidance.dart';
@@ -149,6 +152,14 @@ class _CameraScreenState extends State<CameraScreen>
   final VehicleMode _vehicleMode = VehicleMode();
   bool _vehicleAlertEnabled = true;
   int _vehicleFrameCount = 0;
+  // T233: 장애물 검출(가까운 볼라드·사람 진동). 설정 "장애물 진동 알림"(기본 켬).
+  final ObstacleDetector _obstacleDetector = ObstacleDetector();
+  final ObstacleAlerter _obstacleAlerter = ObstacleAlerter();
+  final ObstacleSummary _obstacleSummary = ObstacleSummary();
+  bool _obstacleAlertEnabled = true;
+  int _obstacleFrameCount = 0;
+  // T233: 개발용 상자 표시(마지막 검출). 화면 전체 setState 없이 이 층만 다시 그린다.
+  final ValueNotifier<List<ObstacleBox>> _obstacleBoxes = ValueNotifier(const []);
 
   // Reviewer fix (T40 follow-up): uses widget.feedback (normally the single
   // FeedbackService instance owned by CrosswalkApp and shared via
@@ -445,6 +456,17 @@ class _CameraScreenState extends State<CameraScreen>
           EventLog.instance.log('model', {'name': 'veh', 'ok': false, 'err': '$e'});
           modelBroken = true;
         }
+        // T233: 장애물 모델도 실패하면 장애물 진동만 빠지고 계속 진행한다.
+        loadClock.reset();
+        try {
+          await _obstacleDetector.init();
+          EventLog.instance.log('model',
+              {'name': 'obs', 'ok': true, 'dur': loadClock.elapsedMilliseconds});
+        } catch (e) {
+          debugPrint('[T233] 장애물 모델 초기화 실패(장애물 진동 없이 계속 진행): $e');
+          EventLog.instance.log('model', {'name': 'obs', 'ok': false, 'err': '$e'});
+          modelBroken = true;
+        }
         // 감사 3: 모델을 여는 사이 화면이 닫혔으면 방금 만든 세션을 닫는다.
         if (!mounted) {
           _closeModels();
@@ -612,6 +634,7 @@ class _CameraScreenState extends State<CameraScreen>
   /// 감사 3: 화면이 닫힌 뒤 끝난 init이 만든 세션을 닫는다(dispose는 이미 지나갔다).
   void _closeModels() {
     _vehicleDetector.dispose();
+    _obstacleDetector.dispose();
     _classifier.dispose();
     _angleEstimator.dispose();
     _positionEstimator.dispose();
@@ -712,6 +735,8 @@ class _CameraScreenState extends State<CameraScreen>
     _edgeSide = 0;
     _stillOpposite.reset();
     _vehicleModeOff('resume');
+    _obstacleAlerter.reset();
+    _obstacleBoxes.value = const [];
     _guidanceLabel = unjudgedGuidanceLabel;
     setState(() {
       _arrowStripeAngle = null;
@@ -905,7 +930,47 @@ class _CameraScreenState extends State<CameraScreen>
     _updatePositionEstimate(image);
     _updateSurfaceGuidance(image);
     _updateVehicle(image);
+    _updateObstacle(image);
     _logStateIfChanged();
+  }
+
+  void _setObstacleAlertEnabled(bool enabled) {
+    EventLog.instance.log('set', {'key': 'obstacle', 'value': enabled});
+    _obstacleAlerter.reset();
+    _obstacleBoxes.value = const [];
+    if (mounted) setState(() => _obstacleAlertEnabled = enabled);
+  }
+
+  /// T233: 장애물 검출 → 가까운 볼라드·사람이면 진동(걷는 내내, 횡단보도 상태와 무관).
+  /// 처리 프레임 10개 중 5번째(4)에 건다(약 3회/초, 추정) — 분류기(0·5)·차량(1·6)·각도(3)·
+  /// 위치(7)·노면(9)과 겹치지 않게(모델마다 셈이 따로라 정확히 어긋나지는 않는다).
+  /// 모델은 다른 isolate에서 돌고, 아직 돌고 있으면 이번 차례는 건너뛴다.
+  void _updateObstacle(CameraImage image) {
+    if (!_obstacleAlertEnabled || !_obstacleDetector.isReady) return;
+    _obstacleFrameCount++;
+    if (_obstacleFrameCount % 10 != 4 || _obstacleDetector.busy) return;
+    unawaited(_obstacleDetector
+        .detect(image, _modelRotations.upright)
+        .then((d) {
+      if (d == null || !mounted || _pausedForSettings || !_obstacleAlertEnabled) {
+        return;
+      }
+      final now = DateTime.now();
+      _obstacleBoxes.value = d.boxes;
+      final summary = _obstacleSummary.add(d.totalMs, d.infMs, d.preMs, now);
+      if (summary != null) EventLog.instance.log('obs.inf', summary);
+      final alert = _obstacleAlerter.pick(d.boxes, now);
+      if (alert == null || !_feedback.obstacleAlert()) return;
+      _obstacleAlerter.commit(alert, now);
+      EventLog.instance.log('obs.alert', {
+        'kind': obstacleClassNames[alert.cls],
+        'side': alert.side,
+        'h': double.parse(alert.h.toStringAsFixed(3)),
+        's': double.parse(alert.score.toStringAsFixed(2)),
+      });
+    }, onError: (Object e) {
+      EventLog.instance.log('error', {'where': 'obstacle', 'msg': '$e'});
+    }));
   }
 
   void _setVehicleAlertEnabled(bool enabled) {
@@ -1861,6 +1926,8 @@ class _CameraScreenState extends State<CameraScreen>
     _controller?.dispose();
     _debugFrameSub?.cancel();
     _vehicleDetector.dispose();
+    _obstacleDetector.dispose();
+    _obstacleBoxes.dispose();
     _classifier.dispose();
     _angleEstimator.dispose();
     _positionEstimator.dispose();
@@ -2183,6 +2250,8 @@ class _CameraScreenState extends State<CameraScreen>
                   onVibModuleTest: _vibModuleTest,
                   vehicleAlertEnabled: _vehicleAlertEnabled,
                   onVehicleAlertChanged: _setVehicleAlertEnabled,
+                  obstacleAlertEnabled: _obstacleAlertEnabled,
+                  onObstacleAlertChanged: _setObstacleAlertEnabled,
                 ),
               ),
             )
@@ -2357,12 +2426,27 @@ class _CameraScreenState extends State<CameraScreen>
     final showPreview = !_powerSaveMode &&
         _controller != null &&
         _controller!.value.isInitialized;
+    final previewAspect = showPreview ? 1 / _controller!.value.aspectRatio : 1.0;
 
     return Scaffold(
       backgroundColor: _colorBg,
       body: Stack(
         children: [
           if (showPreview) Positioned.fill(child: _buildFullBleedPreview()),
+          // T233: 장애물 검출 상자(개발용 — '개발용 기록'을 켰을 때만). 가로 장착(개발 설정)은
+          // 모델 입력 방향이 미리보기와 달라 그리지 않는다.
+          if (showPreview && devInfo && _mount == CameraMount.portrait)
+            Positioned.fill(
+              child: ValueListenableBuilder<List<ObstacleBox>>(
+                valueListenable: _obstacleBoxes,
+                builder: (context, boxes, _) => ObstacleOverlay(
+                  boxes: boxes,
+                  // 미리보기와 같은 비율(`_buildFullBleedPreview`의 camAspect).
+                  // build 때 값으로 잡는다(builder가 컨트롤러를 닫은 뒤 불릴 수 있다).
+                  frameAspect: previewAspect,
+                ),
+              ),
+            ),
           // T129: 노란 면 + 위험 막대(화면 전체 높이). 오류 카드 뒤에는 그리지 않는다.
           if (!_hasError)
             Positioned.fill(

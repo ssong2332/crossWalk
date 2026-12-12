@@ -1,0 +1,141 @@
+import 'dart:math' as math;
+
+/// T233(사용자 결정 2026-12-12): 장애물 검출 모델(T230 1회차, yolo11n 10종)의 상자로
+/// **가까운 볼라드·사람만** 진동으로 알린다. 플러그인에 의존하지 않는 순수 로직이라
+/// 단위 테스트로 판정을 고정한다. 검출(ONNX)은 `obstacle_detector.dart`.
+
+/// 모델 출력 종류 순서(`train/obstacle_t230/ds_r1.yaml` names).
+const obstacleClassNames = [
+  'kickboard', 'bollard', 'cone', 'car', 'person', //
+  'bicycle', 'motorcycle', 'pole', 'sign', 'other',
+];
+const obsKickboard = 0;
+const obsBollard = 1;
+const obsCar = 3;
+const obsPerson = 4;
+
+/// 검출 상자 하나. 좌표는 똑바로 선 화면 기준 0~1(가로 x, 세로 y).
+class ObstacleBox {
+  const ObstacleBox(this.cls, this.score, this.x0, this.y0, this.x1, this.y1);
+
+  final int cls;
+  final double score;
+  final double x0, y0, x1, y1;
+
+  double get w => math.max(0, x1 - x0);
+  double get h => math.max(0, y1 - y0);
+  double get cx => (x0 + x1) / 2;
+  String get name => obstacleClassNames[cls];
+
+  @override
+  String toString() => 'ObstacleBox($cls, $score, $x0, $y0, $x1, $y1)';
+}
+
+double obstacleIoU(ObstacleBox a, ObstacleBox b) {
+  final iw = math.min(a.x1, b.x1) - math.max(a.x0, b.x0);
+  final ih = math.min(a.y1, b.y1) - math.max(a.y0, b.y0);
+  if (iw <= 0 || ih <= 0) return 0;
+  final inter = iw * ih;
+  final union = a.w * a.h + b.w * b.h - inter;
+  return union <= 0 ? 0 : inter / union;
+}
+
+/// 사용자 추가 요청(2026-12-12): 시험할 때 화면에 그리는 종류와 점수 기준(개발용 표시).
+/// 차·사람·볼라드 0.5 = 경고 기준과 같음(1회차 검증 정밀도 볼라드 1.00·사람 0.91, 차 0.70 —
+/// `train/obstacle_t230/eval_r1_last.json` conf0.5, 앱과 같은 416 정사각 입력으로 다시 재도 같음).
+/// 킥보드 0.25 = ultralytics predict 기본값. 검증 사진 66장에서 킥보드 점수가 0.011을 넘은 적이
+/// 없어(정답 킥보드 3개 위 점수 < 0.01) 근거가 될 값이 없다 — 낮게 둬도 거의 안 그려질 것(추정).
+const obstacleDrawScore = {
+  obsCar: 0.5,
+  obsPerson: 0.5,
+  obsBollard: 0.5,
+  obsKickboard: 0.25,
+};
+
+/// 알림 한 건. [side]는 상자 중심이 화면 가로 3등분 중 어디인가(left·front·right).
+class ObstacleAlert {
+  const ObstacleAlert(this.cls, this.side, this.h, this.score);
+  final int cls;
+  final String side;
+  final double h;
+  final double score;
+}
+
+class ObstacleAlerter {
+  /// 경고 종류(사용자 결정 2026-12-12). 차는 T232 차량 접근 경고가 맡는다.
+  static const alertClasses = {obsBollard, obsPerson};
+
+  /// 1회차 검증(`eval_r1_last.json` conf0.5): 정밀도 볼라드 1.00(11/11)·사람 0.91(10/11).
+  /// 0.4로 내리면 볼라드 0.92·사람 0.92, 0.6은 재현율만 줄어 0.5에서 시작한다.
+  static const alertScore = 0.5;
+
+  /// 가까움: 상자 높이가 화면 세로의 이 비율 이상. 추정값 — 세로 화면 시야(약 90°, 추정)에서
+  /// 사람(1.7 m)은 약 3 m, 볼라드(0.8 m)는 약 1.5 m 안쪽에 해당. 실기기로 조정.
+  static const nearHeight = 0.25;
+
+  /// 가까움: 상자 아래 끝이 화면 세로의 이 위치보다 아래(발밑 쪽). 추정값 — 폰을 가슴 높이에서
+  /// 앞으로 들면 아래쪽일수록 가까운 바닥이다. 실기기로 조정.
+  static const nearBottom = 0.8;
+
+  /// 같은 종류·같은 쪽은 이 간격에 한 번. 추정값(T232 차량 쿨다운과 같은 값).
+  static const cooldown = Duration(seconds: 4);
+
+  static bool isNear(ObstacleBox b) => b.h >= nearHeight && b.y1 >= nearBottom;
+
+  static String sideOf(double cx) =>
+      cx < 1 / 3 ? 'left' : (cx > 2 / 3 ? 'right' : 'front');
+
+  final Map<String, DateTime> _lastAlert = {};
+
+  void reset() => _lastAlert.clear();
+
+  /// 알릴 것 하나(가장 큰 상자)를 고른다. 쿨다운은 [commit]해야 걸린다 — 진동을
+  /// 못 냈으면(이탈 진동 중) 다음 검출에서 다시 고를 수 있게.
+  ObstacleAlert? pick(List<ObstacleBox> boxes, DateTime now) {
+    ObstacleAlert? best;
+    for (final b in boxes) {
+      if (!alertClasses.contains(b.cls) || b.score < alertScore) continue;
+      if (!isNear(b)) continue;
+      final side = sideOf(b.cx);
+      final last = _lastAlert['${b.cls}/$side'];
+      if (last != null && now.difference(last) < cooldown) continue;
+      if (best == null || b.h > best.h) {
+        best = ObstacleAlert(b.cls, side, b.h, b.score);
+      }
+    }
+    return best;
+  }
+
+  void commit(ObstacleAlert a, DateTime now) =>
+      _lastAlert['${a.cls}/${a.side}'] = now;
+}
+
+/// `obs.inf` 기록용 요약([window]마다 한 줄). 좌표는 남기지 않는다.
+class ObstacleSummary {
+  static const window = Duration(seconds: 5);
+
+  DateTime? _start;
+  int _runs = 0;
+  int _maxMs = 0;
+  int _maxInf = 0;
+  int _maxPre = 0;
+
+  /// 검출 한 번을 더한다. [window]가 찼으면 기록할 내용을 돌려주고 비운다.
+  Map<String, Object?>? add(int ms, int infMs, int preMs, DateTime now) {
+    _start ??= now;
+    _runs++;
+    _maxMs = math.max(_maxMs, ms);
+    _maxInf = math.max(_maxInf, infMs);
+    _maxPre = math.max(_maxPre, preMs);
+    if (now.difference(_start!) < window) return null;
+    final out = <String, Object?>{
+      'n': _runs,
+      'ms': _maxMs,
+      'inf': _maxInf,
+      'pre': _maxPre,
+    };
+    _start = null;
+    _runs = _maxMs = _maxInf = _maxPre = 0;
+    return out;
+  }
+}

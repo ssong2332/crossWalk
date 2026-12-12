@@ -205,6 +205,8 @@ class AppStrings {
   // T232: 다가오는 차량 알림 켜기/끄기(기본 켜짐).
   final String settingsVehicleAlertLabel;
   final String settingsVehicleAlertNote;
+  final String settingsObstacleAlertLabel;
+  final String settingsObstacleAlertNote;
   // T104: 실험 기능 — 노면 안내 켜기/끄기(기본 꺼짐).
   final String settingsExperimentalSectionHeader;
   final String settingsSurfaceGuidanceLabel;
@@ -402,6 +404,8 @@ class AppStrings {
     required this.settingsPowerSaveNote,
     required this.settingsVehicleAlertLabel,
     required this.settingsVehicleAlertNote,
+    required this.settingsObstacleAlertLabel,
+    required this.settingsObstacleAlertNote,
     required this.settingsExperimentalSectionHeader,
     required this.settingsSurfaceGuidanceLabel,
     required this.settingsSurfaceGuidanceNote,
@@ -567,6 +571,8 @@ class AppStrings {
     settingsVehicleAlertLabel: '차량 접근 알림',
     settingsVehicleAlertNote: '횡단보도를 인식한 뒤(벗어나고 10초까지) 다가오는 차·오토바이·'
         '자전거를 시계 방향으로 알려줍니다.',
+    settingsObstacleAlertLabel: '장애물 진동 알림',
+    settingsObstacleAlertNote: '걷는 동안 가까운 볼라드·사람을 진동으로 알려줍니다(음성 없음).',
     settingsExperimentalSectionHeader: '실험 기능',
     settingsSurfaceGuidanceLabel: '노면 안내 (실험)',
     settingsSurfaceGuidanceNote: '점자블록·차도를 음성으로 알려줍니다. '
@@ -767,6 +773,9 @@ class AppStrings {
     settingsVehicleAlertNote: 'Once a crosswalk is recognized (until 10 s after '
         'leaving it), announces approaching cars, motorcycles and bicycles by '
         'clock direction.',
+    settingsObstacleAlertLabel: 'Obstacle vibration alerts',
+    settingsObstacleAlertNote: 'While walking, vibrates for a nearby bollard or '
+        'person (no voice).',
     settingsExperimentalSectionHeader: 'Experimental',
     settingsSurfaceGuidanceLabel: 'Surface guidance (experimental)',
     settingsSurfaceGuidanceNote: 'Announces guide blocks and roads. '
