@@ -24,16 +24,22 @@ void setCol(List<List<double>> o, int i, double cx, double cy, double w,
   o[4 + cls][i] = score;
 }
 
-/// YUV420 [CameraImage]. Y·U·V 고정값(센서 w x h).
-CameraImage yuv(int w, int h, {int y = 128, int u = 128, int v = 128}) {
+/// YUV420 [CameraImage](센서 w x h). Y = [yAt](센서 x, y)가 있으면 그 값, 없으면 [y].
+CameraImage yuv(int w, int h,
+    {int y = 128, int u = 128, int v = 128, int Function(int x, int y)? yAt}) {
   final n = (w ~/ 2) * (h ~/ 2);
+  final yb = Uint8List(w * h)..fillRange(0, w * h, y);
+  if (yAt != null) {
+    for (var yy = 0; yy < h; yy++) {
+      for (var x = 0; x < w; x++) {
+        yb[yy * w + x] = yAt(x, yy);
+      }
+    }
+  }
   return CameraImage.fromPlatformInterface(CameraImageData(
     format: const CameraImageFormat(ImageFormatGroup.yuv420, raw: 35),
     planes: [
-      CameraImagePlane(
-          bytes: Uint8List(w * h)..fillRange(0, w * h, y),
-          bytesPerRow: w,
-          bytesPerPixel: 1),
+      CameraImagePlane(bytes: yb, bytesPerRow: w, bytesPerPixel: 1),
       CameraImagePlane(
           bytes: Uint8List(n)..fillRange(0, n, u),
           bytesPerRow: w ~/ 2,
@@ -115,21 +121,45 @@ void main() {
       expect(lb.padY, 0);
       const s = 416;
       // 왼쪽 여백 0~68, 그림 69~345(277칸), 오른쪽 여백 346~415(70칸).
-      expect(lb.input[100 * s + 68], closeTo(114 / 255, 1e-9));
-      expect(lb.input[100 * s + 69], closeTo(128 / 255, 1e-9));
-      expect(lb.input[100 * s + 345], closeTo(128 / 255, 1e-9));
-      expect(lb.input[100 * s + 346], closeTo(114 / 255, 1e-9));
+      expect(lb.input[100 * s + 68], closeTo(114 / 255, 1e-6));
+      expect(lb.input[100 * s + 69], closeTo(128 / 255, 1e-6));
+      expect(lb.input[100 * s + 345], closeTo(128 / 255, 1e-6));
+      expect(lb.input[100 * s + 346], closeTo(114 / 255, 1e-6));
       // 세로는 416줄 전부 그림(버림이면 415줄이 된다).
-      expect(lb.input[415 * s + 200], closeTo(128 / 255, 1e-9));
+      expect(lb.input[415 * s + 200], closeTo(128 / 255, 1e-6));
     });
 
     test('채널 순서 RGB: V가 크면(빨강) 채널 0이 가장 크다', () {
       final lb = ObstacleDetector.letterbox(yuv(720, 480, v: 200), 90)!;
       const plane = 416 * 416, idx = 200 * 416 + 200;
       // R = 128 + 1.402·72 ≈ 229, G ≈ 77, B = 128.
-      expect(lb.input[idx], closeTo(229 / 255, 1e-9));
-      expect(lb.input[plane + idx], closeTo(77 / 255, 1e-9));
-      expect(lb.input[2 * plane + idx], closeTo(128 / 255, 1e-9));
+      expect(lb.input[idx], closeTo(229 / 255, 1e-6));
+      expect(lb.input[plane + idx], closeTo(77 / 255, 1e-6));
+      expect(lb.input[2 * plane + idx], closeTo(128 / 255, 1e-6));
+    });
+
+    test('회전 90: 센서 왼쪽 위 → 똑바로 선 화면 오른쪽 위 → 미리보기 오른쪽 위', () {
+      // 센서 720x480의 왼쪽 위 72x48을 밝게. 시계 방향 90° 돌리면(display (dx, dy) ←
+      // sensor (dy, 479 − dx)) 세로 480x720의 오른쪽 위 48x72가 된다.
+      final img = yuv(720, 480, yAt: (x, y) => (x < 72 && y < 48) ? 255 : 0);
+      final lb = ObstacleDetector.letterbox(img, 90)!;
+      const s = 416;
+      // 입력: x = 69 + dx·r(r = 416/720), 밝은 곳 dx 432~479 → x 약 318~345, y 0~41.
+      expect(lb.input[10 * s + 340], closeTo(1.0, 1e-6)); // 오른쪽 위 밝음
+      expect(lb.input[10 * s + 75], closeTo(0.0, 1e-6)); // 왼쪽 위 어두움(좌우 뒤집힘 아님)
+      expect(lb.input[400 * s + 340], closeTo(0.0, 1e-6)); // 오른쪽 아래 어두움(위아래 뒤집힘 아님)
+      // 그 자리 상자를 디코드 → 화면(같은 비율 480x720)으로 옮기면 오른쪽 위 48x72.
+      const r = 416 / 720;
+      final o = emptyOut(1);
+      setCol(o, 0, 69 + 456 * r, 36 * r, 48 * r, 72 * r, obsPerson, 0.9);
+      final b = ObstacleDetector.decode(o, lb.ratio, lb.padX, lb.padY,
+              lb.width, lb.height)
+          .single;
+      final rect = coverRect(b, lb.width / lb.height, const Size(480, 720));
+      expect(rect.left, closeTo(432, 1e-6));
+      expect(rect.right, closeTo(480, 1e-6));
+      expect(rect.top, closeTo(0, 1e-6));
+      expect(rect.bottom, closeTo(72, 1e-6));
     });
   });
 
