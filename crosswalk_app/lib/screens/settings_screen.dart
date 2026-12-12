@@ -76,6 +76,8 @@ class SettingsScreen extends StatefulWidget {
     this.onVibModuleTest,
     this.vehicleAlertEnabled = true,
     this.onVehicleAlertChanged,
+    this.obstacleAlertEnabled = true,
+    this.onObstacleAlertChanged,
   });
 
   final FeedbackService feedback;
@@ -144,6 +146,10 @@ class SettingsScreen extends StatefulWidget {
   final bool vehicleAlertEnabled;
   final ValueChanged<bool>? onVehicleAlertChanged;
 
+  // T233: 장애물 진동 알림(기본 켬). 콜백이 없으면 스위치를 그리지 않는다.
+  final bool obstacleAlertEnabled;
+  final ValueChanged<bool>? onObstacleAlertChanged;
+
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -178,6 +184,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _vibModuleWithPhone;
   late int _vibModuleStrength;
   late bool _vehicleAlert;
+  late bool _obstacleAlert;
 
   @override
   void initState() {
@@ -200,6 +207,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _vibModuleWithPhone = widget.vibModuleWithPhone;
     _vibModuleStrength = widget.vibModuleStrength;
     _vehicleAlert = widget.vehicleAlertEnabled;
+    _obstacleAlert = widget.obstacleAlertEnabled;
   }
 
   void _selectLanguage(AppLanguage language) {
@@ -241,6 +249,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void _toggleVehicleAlert(bool value) {
     setState(() => _vehicleAlert = value);
     widget.onVehicleAlertChanged?.call(value);
+  }
+
+  void _toggleObstacleAlert(bool value) {
+    setState(() => _obstacleAlert = value);
+    widget.onObstacleAlertChanged?.call(value);
   }
 
   void _toggleSurfaceGuidance(bool value) {
@@ -715,6 +728,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 subtitle: Text(
                   _strings.settingsVehicleAlertNote,
+                  style: const TextStyle(color: Colors.white70, fontSize: 16),
+                ),
+              ),
+            ),
+          if (widget.onObstacleAlertChanged != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: SwitchListTile(
+                value: _obstacleAlert,
+                onChanged: _toggleObstacleAlert,
+                activeColor: _colorAccent,
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  _strings.settingsObstacleAlertLabel,
+                  style: const TextStyle(color: Colors.white70),
+                ),
+                subtitle: Text(
+                  _strings.settingsObstacleAlertNote,
                   style: const TextStyle(color: Colors.white70, fontSize: 16),
                 ),
               ),

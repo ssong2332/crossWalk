@@ -2251,6 +2251,15 @@ class FeedbackService {
     await vibrateUrgency(car ? Urgency.urgent : Urgency.warn, 'vehicle');
   }
 
+  /// T233(사용자 결정 2026-12-12): 가까운 볼라드·사람 — **진동만**(음성 없음), 경고(warn).
+  /// 가장 낮은 순위: 이탈 방향 진동이 반복 중([directionTimer])이거나 다른 진동이 나가는
+  /// 중([isVibrating])이면 끊지 않고 내지 않는다(false — 부른 쪽은 쿨다운을 걸지 않는다).
+  bool obstacleAlert() {
+    if (directionTimer.active || isVibrating.value) return false;
+    unawaited(vibrateUrgency(Urgency.warn, 'obstacle'));
+    return true;
+  }
+
   /// 노면 안내 진동 한 번(T104·T153). [kind]는 road·line_on.
   Future<void> _surfaceVibrate(String kind, List<int> pattern) async {
     // T153: 차도·선형 블록 위는 양쪽 모터. 폰을 함께 내지 않으면 끝.
