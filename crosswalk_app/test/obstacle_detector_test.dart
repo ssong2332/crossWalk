@@ -94,11 +94,12 @@ void main() {
       expect(ObstacleDetector.decode(o, 1.0, 0, 0, 416, 416), isEmpty);
     });
 
-    test('그리기 기준: 킥보드 0.25 이상 남음, 차 0.5 미만 버림, 콘(목록 밖) 버림', () {
+    // T234: 콘은 이제 그린다(0.25) — 목록 밖 예시는 기둥(7).
+    test('그리기 기준: 킥보드 0.25 이상 남음, 차 0.5 미만 버림, 기둥(목록 밖) 버림', () {
       final o = emptyOut(3);
       setCol(o, 0, 100, 100, 40, 40, obsKickboard, 0.3);
       setCol(o, 1, 300, 300, 40, 40, obsCar, 0.45);
-      setCol(o, 2, 200, 200, 40, 40, 2, 0.95); // cone
+      setCol(o, 2, 200, 200, 40, 40, 7, 0.95); // pole
       final b = ObstacleDetector.decode(o, 1.0, 0, 0, 416, 416);
       expect([for (final x in b) x.cls], [obsKickboard]);
     });
