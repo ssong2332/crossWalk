@@ -44,10 +44,10 @@ double boxIoU(VehicleBox a, VehicleBox b) {
   return union <= 0 ? 0 : inter / union;
 }
 
-/// 알림 한 건. [areaRatio]는 1초 안 넓이 배율(최소 대비).
+/// 알림 한 건. [areaRatio]는 1초 안 넓이 배율, [heightGrow]는 1초 안 높이 배율(최소 대비).
 class VehicleAlert {
-  const VehicleAlert(
-      this.kind, this.clock, this.side, this.areaRatio, this.heightRatio);
+  const VehicleAlert(this.kind, this.clock, this.side, this.areaRatio,
+      this.heightRatio, this.heightGrow);
 
   final VehicleKind kind;
   final int clock;
@@ -56,6 +56,7 @@ class VehicleAlert {
   final String side;
   final double areaRatio;
   final double heightRatio;
+  final double heightGrow;
 }
 
 class _Sample {
@@ -82,9 +83,20 @@ class VehicleApproach {
   /// 이만큼 안 보이면 트랙을 지운다. 추정값(검출 약 3~6회/초에서 몇 번 놓쳐도 이어지게).
   static const trackTtl = Duration(milliseconds: 1200);
 
-  /// 커짐 규칙: 1초 안에 넓이가 1.25배 이상(거리 약 11% 줄어듦에 해당, 추정값).
+  /// 커짐 규칙: 1초 안에 **높이**가 1.118배(= 넓이 1.25배) 이상(거리 약 11% 줄어듦, 추정값).
+  /// T234(12/13 실기기): 넓이로 보면 옆으로 지나가거나 화면에 들어오는 차(가로만 늘어남)도
+  /// 커짐이 돼 서 있을 때 29건이 울렸다(넓이 배율 11~16배까지). 다가오면 높이가 커진다.
   static const growWindow = Duration(seconds: 1);
-  static const growRatio = 1.25;
+  static const growRatio = 1.118;
+
+  /// T234: 걷는 중에는 내가 다가가도 상자가 커진다(1.3 m/s로 10 m 앞 정지 차 1.15배,
+  /// 4 m 앞 1.48배 — 핀홀 근사). 12/13 실기기에서 경고 72건 중 43건이 걷는 중(주차 스쿠터·
+  /// 세운 자전거·주차 차). 걷는 중에는 두 규칙 모두 높이 1.5배 이상만. 추정값 — 실기기로 조정.
+  static const walkGrowRatio = 1.5;
+
+  /// T234: 상자가 화면 좌우 끝에 닿으면(잘린 상자) 커짐을 판정하지 않는다 — 화면에 들어오는
+  /// 중인 차는 잘린 상자가 늘어나 보인다.
+  static const edgeMargin = 0.01;
 
   /// 커짐 규칙의 최소 높이(화면 세로 비율) — 먼 차의 상자 흔들림을 거른다. 추정값.
   static const growMinHeight = 0.08;
@@ -94,8 +106,9 @@ class VehicleApproach {
   /// 차가 4초마다 알리지 않게. 추정값.
   static const nearHeight = 0.35;
 
-  /// 가까움 규칙의 최소 커짐(1.10배 ≈ 거리 5% 줄어듦). 큰 상자는 흔들림이 작아 낮게 잡았다. 추정값.
-  static const nearGrowRatio = 1.10;
+  /// 가까움 규칙의 최소 커짐: 높이 1.049배(= 넓이 1.10배, 거리 약 5% 줄어듦). 큰 상자는
+  /// 흔들림이 작아 낮게 잡았다. 추정값.
+  static const nearGrowRatio = 1.049;
 
   /// 같은 차(트랙)는 쪽이 바뀌어도, 다른 차라도 같은 종류·같은 쪽이면 이 간격에 한 번.
   static const cooldown = Duration(seconds: 4);
@@ -127,8 +140,9 @@ class VehicleApproach {
 
   /// 검출 한 번의 상자들로 트랙을 갱신하고, [gate]가 열려 있으면 알릴 것 하나를 돌려준다
   /// (차 > 오토바이 > 자전거, 같은 종류면 큰 것 먼저). 게이트가 닫혀도 추적은 계속한다.
+  /// [walking]: 걷는 중(정지 아님)이면 [walkGrowRatio]를 쓴다.
   VehicleAlert? update(List<VehicleBox> boxes, DateTime now,
-      {required bool gate, required double hfovDeg}) {
+      {required bool gate, required double hfovDeg, bool walking = false}) {
     _tracks.removeWhere((t) => now.difference(t.lastSeen) > trackTtl);
     final used = <int>{};
     final pairs = <(double, _Track, int)>[];
@@ -145,7 +159,7 @@ class VehicleApproach {
       if (matched.contains(t) || used.contains(i)) continue;
       matched.add(t);
       used.add(i);
-      final a = _approach(t, boxes[i], now, hfovDeg);
+      final a = _approach(t, boxes[i], now, hfovDeg, walking);
       if (a != null) candidates.add((a, t));
     }
     for (var i = 0; i < boxes.length; i++) {
@@ -168,22 +182,25 @@ class VehicleApproach {
   }
 
   /// 트랙에 새 상자를 붙이고 다가옴 규칙을 본다.
-  VehicleAlert? _approach(_Track t, VehicleBox box, DateTime now, double hfov) {
+  VehicleAlert? _approach(
+      _Track t, VehicleBox box, DateTime now, double hfov, bool walking) {
     t.samples.removeWhere((s) => now.difference(s.t) > growWindow);
-    final minArea =
-        t.samples.isEmpty ? null : t.samples.map((s) => s.area).reduce(math.min);
+    final prev = t.samples.toList();
     t.box = box;
     t.samples.add(_Sample(now, box.area, box.h));
     final kind = box.kind;
-    if (kind == null) return null;
-    if (minArea == null || minArea <= 0) return null;
-    final r = box.area / minArea;
-    final grow = box.h >= growMinHeight && r >= growRatio;
-    final near = box.h >= nearHeight && r >= nearGrowRatio;
+    if (kind == null || prev.isEmpty) return null;
+    if (box.x0 <= edgeMargin || box.x1 >= 1 - edgeMargin) return null;
+    final minH = prev.map((s) => s.h).reduce(math.min);
+    final minArea = prev.map((s) => s.area).reduce(math.min);
+    if (minH <= 0 || minArea <= 0) return null;
+    final g = box.h / minH;
+    final grow = box.h >= growMinHeight && g >= (walking ? walkGrowRatio : growRatio);
+    final near = box.h >= nearHeight && g >= (walking ? walkGrowRatio : nearGrowRatio);
     if (!grow && !near) return null;
-    final ratio = r;
     final clock = clockFor(box.cx, hfov);
-    return VehicleAlert(kind, clock, sideOf(clock), ratio, box.h);
+    return VehicleAlert(
+        kind, clock, sideOf(clock), box.area / minArea, box.h, g);
   }
 }
 
@@ -194,6 +211,10 @@ class VehicleMode {
   /// 대기 중 분류가 잠깐 none으로 흔들려도 끄지 않는 유지 시간. 추정값 — 실기기로 조정.
   static const hold = Duration(seconds: 10);
 
+  /// T234: 걷는 중이면 이 시간 뒤 끈다 — 12/13 실기기에서 횡단보도를 건너 인도로 걸어가는
+  /// 동안 10초 유지 때문에 주차 차에 울렸다. 추정값.
+  static const walkHold = Duration(seconds: 3);
+
   bool _active = false;
   DateTime? _lastCrosswalkAt;
 
@@ -201,7 +222,8 @@ class VehicleMode {
 
   /// 이번 프레임의 판정 상태로 모드를 갱신한다. 켜짐/꺼짐이 바뀌면 기록할 내용
   /// (`on`, `why`)을 돌려준다 — 켜짐 why = 켠 상태, 꺼짐 why = `timeout`.
-  Map<String, Object?>? update(String state, DateTime now) {
+  Map<String, Object?>? update(String state, DateTime now,
+      {bool walking = false}) {
     if (VehicleApproach.gateStates.contains(state)) {
       _lastCrosswalkAt = now;
       if (_active) return null;
@@ -209,7 +231,11 @@ class VehicleMode {
       return {'on': true, 'why': state};
     }
     final last = _lastCrosswalkAt;
-    if (!_active || last == null || now.difference(last) < hold) return null;
+    if (!_active ||
+        last == null ||
+        now.difference(last) < (walking ? walkHold : hold)) {
+      return null;
+    }
     _active = false;
     return {'on': false, 'why': 'timeout', 'st': state};
   }

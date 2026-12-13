@@ -46,6 +46,9 @@ class _ObstaclePainter extends CustomPainter {
     obsBollard: Colors.orangeAccent,
     obsCar: Colors.lightBlueAccent,
     obsPerson: Colors.greenAccent,
+    obsCone: Colors.redAccent,
+    obsBicycle: Colors.yellowAccent,
+    obsMotorcycle: Colors.pinkAccent,
   };
 
   @override

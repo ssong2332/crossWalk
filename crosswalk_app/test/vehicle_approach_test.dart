@@ -193,6 +193,54 @@ void main() {
     });
   });
 
+  group('T234 12/13 실기기 오경보', () {
+    test('옆으로 들어오는 차(가로만 늘어남, 넓이 3배)는 알리지 않음', () {
+      final v = VehicleApproach();
+      v.update([box(0.5, 0.12, w: 0.1)], at(0), gate: true, hfovDeg: fov);
+      expect(v.update([box(0.5, 0.12, w: 0.3)], at(500), gate: true, hfovDeg: fov),
+          isNull);
+    });
+
+    test('화면 좌우 끝에 걸친(잘린) 상자는 높이가 커져도 알리지 않음', () {
+      final v = VehicleApproach();
+      v.update([box(0.08, 0.10, w: 0.16)], at(0), gate: true, hfovDeg: fov);
+      expect(v.update([box(0.08, 0.13, w: 0.16)], at(500), gate: true, hfovDeg: fov),
+          isNull);
+    });
+
+    test('걷는 중: 내가 다가가는 정도(높이 1.3배)는 알리지 않고, 1.5배 이상만', () {
+      final v = VehicleApproach();
+      v.update([box(0.5, 0.10)], at(0), gate: true, hfovDeg: fov, walking: true);
+      expect(
+          v.update([box(0.5, 0.13)], at(500), gate: true, hfovDeg: fov, walking: true),
+          isNull);
+      final a = v.update([box(0.5, 0.16)], at(900),
+          gate: true, hfovDeg: fov, walking: true);
+      expect(a, isNotNull);
+      expect(a!.heightGrow, closeTo(1.6, 1e-9));
+    });
+
+    test('걷는 중 가까운 큰 차(높이 ≥ 35%)도 1.5배 미만이면 알리지 않음', () {
+      final v = VehicleApproach();
+      v.update([box(0.5, 0.40)], at(0), gate: true, hfovDeg: fov, walking: true);
+      expect(
+          v.update([box(0.5, 0.50)], at(500), gate: true, hfovDeg: fov, walking: true),
+          isNull);
+    });
+
+    test('걷는 중이면 횡단보도를 벗어나고 3초 뒤 끔(서 있으면 10초 유지)', () {
+      final m = VehicleMode();
+      m.update('front', at(0));
+      expect(m.update('none', at(2999), walking: true), isNull);
+      expect(m.update('none', at(3000), walking: true),
+          {'on': false, 'why': 'timeout', 'st': 'none'});
+      final m2 = VehicleMode();
+      m2.update('front', at(0));
+      expect(m2.update('none', at(3000)), isNull);
+      expect(m2.active, isTrue);
+    });
+  });
+
   group('차량 파악 모드', () {
     /// 처리 프레임마다 모드를 갱신하고, 켜져 있을 때만 검출기를 부른다(camera_screen과 같은 순서).
     int detectorCalls(VehicleMode m, List<(int, String)> frames) {
