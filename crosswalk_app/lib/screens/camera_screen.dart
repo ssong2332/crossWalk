@@ -789,6 +789,10 @@ class _CameraScreenState extends State<CameraScreen>
         'dur': clsClock.elapsedMilliseconds,
       });
       _feedback.noteClassifierBest(_classifier.lastBestLabel); // T202: 차도 보류 끝 판단용 원값
+      // T235: 기준 미달이어도 평균 1등이 crossed면 끝 장면 힌트(CrossingHold 표).
+      if (_classifier.lastBestLabel == 'crossed') {
+        _crossingHold.noteCrossedBest(DateTime.now());
+      }
     }
     if (result != null) {
       // T138: 같은 설정이 켜져 있으면, 아직 건너지 않았는데(직전 상태가 위·hold가
@@ -867,6 +871,9 @@ class _CameraScreenState extends State<CameraScreen>
       // 아니라서 스스로 멈춘다.
       final label =
           _crossingHold.apply(_guidanceLabel, resolved, DateTime.now());
+      if (_crossingHold.endedByCrossedHint) {
+        EventLog.instance.log('hold.end', {'why': 'crossed_hint', 'from': resolved});
+      }
       // T118: 발밑이 인도라서 일찍 풀었으면 기록하고, 이어지는 crossed의
       // "건넜습니다"를 지키도록 알린다(A2). T140: 위가 6초 이상 이어졌으면
       // 이 프레임에서 바로 "건넜습니다"(`said`=요청함, 실제 재생은 `say` 줄).

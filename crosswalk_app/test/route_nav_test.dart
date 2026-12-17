@@ -151,7 +151,7 @@ void main() {
           straight([(40, 211), (50, 12), (60, 13)])));
       expect(n.message(8, ko), '30미터 앞 횡단보도'); // 32m 앞
       expect(n.message(9, ko), isNull); // 종전엔 '40미터 앞 왼쪽'까지 이어서 말함
-      expect(n.message(30, ko), '횡단보도를 건너세요');
+      expect(n.message(30, ko), '횡단보도입니다'); // T236: 건너라고 하지 않음
       expect(n.message(40, ko), isNull); // 횡단보도를 지나기 전
       expect(n.message(46, ko), '왼쪽으로 도세요');
       expect(n.message(52, ko), isNull);
@@ -167,10 +167,10 @@ void main() {
       expect(
           NavGuide(RouteGeometry.fromTmap(straight([(40, 212)])))
               .message(35, ko, heading: 0),
-          '횡단보도, 12시 방향으로 건너세요');
+          '횡단보도는 12시 방향입니다');
       expect(
           NavGuide(RouteGeometry.fromTmap(straight([(40, 212)]))).message(35, ko),
-          '왼쪽 횡단보도를 건너세요');
+          '왼쪽 횡단보도입니다');
     });
 
     test('clockOf: 0°=12시, 오른쪽 +', () {

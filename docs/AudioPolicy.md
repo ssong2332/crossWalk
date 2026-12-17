@@ -429,3 +429,15 @@ Q1 판정표:
 | front | ≥ 0.7초 | 아니오 | 말함 (P0-3) |
 
 같은 등급끼리 끊었을 때 끊긴 발화의 마무리가 새 발화의 '재생 중' 상태를 지우던 문제(T61부터)도 함께 고쳤다(`markFinished(current: false)`).
+
+## T235·T236 (2026-12-17, 12/14 실기기 + Astra 판정 `train/field_1214/ASTRA_PRIORITY.md`)
+
+| 변경 | 내용 | 코드 |
+|---|---|---|
+| T235 끝 장면 힌트 | 위→none/approach로 hold가 시작되는 순간, 직전 1.5초 안에 분류기 평균 1등이 crossed(기준 0.55 미달 포함)였으면 hold 대신 crossed("건넜습니다"). 기록 재적용: 12/14 끝 안내 누락 7곳 중 4곳 살림, 횡단 중간 hold 4곳 오발동 0, 시뮬 4/6·0 | `CrossingHold.noteCrossedBest`·`apply`, 기록 `hold.end` why=`crossed_hint` |
+| T235 건넘 끼우기 | 대기 중인 "횡단보도를 건넜습니다."도 진입 안내처럼 P0가 끝나면 최소 간격 없이 끼우고, 재생 중엔 이탈·회복 P0가 기다린다(차도·차량 danger는 끊음). 12/14 17:07:36 7.8초 지연 | `FeedbackService._speak` |
+| T236 R9 진입+보통 이탈 결합 (시험, 사용자 승인 2026-12-17) | 같은 프레임에 진입과 **보통** 이탈이 나면 "진입. 2시 방향으로 가세요."(P0 이탈 순위) 한 번, 진입 안내는 따로 내지 않는다(`say.combine`). 강한 이탈·가장자리·빠른 상승은 T121 F2 그대로(이탈 먼저, 진입은 대기). `combineEntryDirection`=false면 종전 동작 | `FeedbackService.alert`·`combinedEntryMessage`, `AppStrings.enteredDirectionPrefix` |
+| T236 R2 끝 안내 재확인 | 보류한 "왼쪽/오른쪽 끝입니다"는 말하기 직전 프레임이 끝이 아니면 취소(12/14 기록 줄 9089~9104) | `decideHeldRecovery(atEdgeNow:)` |
+| T236 R3 목적지 낭독 | 목적지 낭독(supersedes)은 재생 중·대기 중인 진입·건넘 안내를 끊거나 대기 슬롯에서 밀어내지 않는다 | `announceRoute` |
+| T236 R4 긴급 진동 보호 | 긴급 진동(차량·차도, 1,550ms) 중에는 새 긴급 진동만 나가고 나머지는 건너뛴다(`vib.skip` why=`urgent`). 12/14 긴급 58번 중 26번이 다른 진동에 덮였다. 그동안 방향 진동이 최대 1.55초 빠진다 — 실기기 확인 필요 | `skipForUrgent`·`noteUrgentVibration` |
+| T236 R1 길 안내 문장 | 횡단보도 지점 안내에서 "건너세요"(횡단 허가로 들림) 대신 위치만: "횡단보도는 2시 방향입니다" | `route_nav.dart` `turnAtMessage` |

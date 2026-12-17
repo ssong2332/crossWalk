@@ -50,6 +50,65 @@ void main() {
     expect(h.isHolding, isFalse);
   });
 
+  // T235: 12/14 끝 장면 직후 hold 4곳 — 평균 1등 crossed(기준 미달) 뒤 none.
+  group('T235 끝 장면 힌트', () {
+    DateTime ms(int m) => t0.add(Duration(milliseconds: m));
+
+    test('창은 1.5초', () {
+      expect(CrossingHold.crossedHintWindow, const Duration(milliseconds: 1500));
+    });
+
+    test('위 -> none/approach 순간 1.5초 안에 crossed 1등이 있었으면 crossed', () {
+      for (final on in ['front', 'left', 'right']) {
+        for (final gap in ['none', 'approach']) {
+          final h = CrossingHold();
+          h.noteCrossedBest(ms(0));
+          expect(h.apply(on, gap, ms(1500)), 'crossed', reason: '$on -> $gap');
+          expect(h.endedByCrossedHint, isTrue);
+          expect(h.isHolding, isFalse);
+        }
+      }
+    });
+
+    test('1.5초가 지난 힌트는 쓰지 않는다(종전대로 hold)', () {
+      final h = CrossingHold();
+      h.noteCrossedBest(ms(0));
+      expect(h.apply('front', 'none', ms(1501)), hold);
+      expect(h.endedByCrossedHint, isFalse);
+    });
+
+    test('hold 중에는 힌트로 풀지 않는다(hold 시작 순간만)', () {
+      final h = CrossingHold();
+      expect(h.apply('front', 'none', ms(0)), hold);
+      h.noteCrossedBest(ms(500));
+      expect(h.apply(hold, 'none', ms(1000)), hold);
+      expect(h.endedByCrossedHint, isFalse);
+    });
+
+    test('위가 아닌 곳에서 온 none/approach는 힌트가 있어도 그대로', () {
+      for (final prev in ['none', 'approach', 'crossed', '']) {
+        final h = CrossingHold();
+        h.noteCrossedBest(ms(0));
+        expect(h.apply(prev, 'none', ms(100)), 'none', reason: prev);
+        expect(h.endedByCrossedHint, isFalse);
+      }
+    });
+
+    test('힌트는 한 번 쓰면 비운다', () {
+      final h = CrossingHold();
+      h.noteCrossedBest(ms(0));
+      expect(h.apply('front', 'none', ms(100)), 'crossed');
+      expect(h.apply('front', 'none', ms(200)), hold);
+    });
+
+    test('위 -> 위는 힌트가 있어도 그대로', () {
+      final h = CrossingHold();
+      h.noteCrossedBest(ms(0));
+      expect(h.apply('front', 'left', ms(100)), 'left');
+      expect(h.endedByCrossedHint, isFalse);
+    });
+  });
+
   test('위가 아닌 곳(none/approach/crossed)에서 온 none/approach는 붙잡지 않는다', () {
     for (final prev in ['none', 'approach', 'crossed', '']) {
       final h = CrossingHold();
