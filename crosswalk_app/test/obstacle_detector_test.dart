@@ -94,11 +94,12 @@ void main() {
       expect(ObstacleDetector.decode(o, 1.0, 0, 0, 416, 416), isEmpty);
     });
 
-    test('그리기 기준: 킥보드 0.25 이상 남음, 차 0.5 미만 버림, 콘(목록 밖) 버림', () {
+    // T234: 콘은 이제 그린다(0.25) — 목록 밖 예시는 기둥(7).
+    test('그리기 기준: 킥보드 0.25 이상 남음, 차 0.5 미만 버림, 기둥(목록 밖) 버림', () {
       final o = emptyOut(3);
       setCol(o, 0, 100, 100, 40, 40, obsKickboard, 0.3);
       setCol(o, 1, 300, 300, 40, 40, obsCar, 0.45);
-      setCol(o, 2, 200, 200, 40, 40, 2, 0.95); // cone
+      setCol(o, 2, 200, 200, 40, 40, 7, 0.95); // pole
       final b = ObstacleDetector.decode(o, 1.0, 0, 0, 416, 416);
       expect([for (final x in b) x.cls], [obsKickboard]);
     });
@@ -205,6 +206,40 @@ void main() {
       expect(a.pick([box(obsBollard, 0.9, 0.4, 0.5, 0.6, 0.95)], t1)!.cls,
           obsBollard);
       expect(a.pick([p], t0.add(ObstacleAlerter.cooldown)), isNotNull);
+    });
+
+    test('T234 서 있는 동안은 같은 종류·같은 쪽을 한 번만, 다시 걸으면 4초 쿨다운', () {
+      final a = ObstacleAlerter();
+      final b = box(obsBollard, 0.9, 0.4, 0.5, 0.6, 0.95); // front
+      a.commit(a.pick([b], t0, still: true)!, t0);
+      for (var s = 4; s <= 60; s += 4) {
+        expect(a.pick([b], t0.add(Duration(seconds: s)), still: true), isNull);
+      }
+      // 다른 쪽은 서 있어도 알린다.
+      expect(
+          a.pick([box(obsBollard, 0.9, 0.0, 0.5, 0.2, 0.95)],
+              t0.add(const Duration(seconds: 61)), still: true),
+          isNotNull);
+      expect(a.pick([b], t0.add(const Duration(seconds: 62))), isNotNull);
+    });
+
+    test('T234 걷다가 알린 직후 서면 그것도 이미 알린 것으로 본다', () {
+      final a = ObstacleAlerter();
+      final b = box(obsBollard, 0.9, 0.4, 0.5, 0.6, 0.95);
+      a.commit(a.pick([b], t0)!, t0);
+      final t1 = t0.add(const Duration(seconds: 2));
+      expect(a.pick([b], t1, still: true), isNull);
+      expect(a.pick([b], t1.add(const Duration(seconds: 10)), still: true),
+          isNull);
+    });
+
+    test('T234 화면에 그리는 종류: 자전거·오토바이 0.5, 콘 0.25', () {
+      expect(obstacleDrawScore[obsBicycle], 0.5);
+      expect(obstacleDrawScore[obsMotorcycle], 0.5);
+      expect(obstacleDrawScore[obsCone], 0.25);
+      expect(obstacleClassNames[obsCone], 'cone');
+      expect(obstacleClassNames[obsBicycle], 'bicycle');
+      expect(obstacleClassNames[obsMotorcycle], 'motorcycle');
     });
 
     test('commit하지 않으면(진동 못 냄) 쿨다운이 걸리지 않는다', () {

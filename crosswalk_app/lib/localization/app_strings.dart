@@ -150,6 +150,10 @@ class AppStrings {
 
   // 상태 전이 안내 — 반복 경고가 아니라 "구간이 바뀌었다"는 1회성 사실.
   final String enteredCrosswalkMessage;
+  /// T236 R9(시험): 진입+보통 이탈 결합 문장의 앞부분 — "진입. 2시 방향으로 가세요."
+  final String enteredDirectionPrefix;
+  String enteredWithDirection(String direction) =>
+      '$enteredDirectionPrefix $direction';
   final String crossedCrosswalkMessage;
   /// T93: none -> approach 전이 때 1회 안내.
   final String approachAheadMessage;
@@ -379,6 +383,7 @@ class AppStrings {
     required this.cautionManholeMessage,
     required this.cautionTreeMessage,
     required this.enteredCrosswalkMessage,
+    required this.enteredDirectionPrefix,
     required this.crossedCrosswalkMessage,
     required this.approachAheadMessage,
     required this.voiceIndicatorLabel,
@@ -543,6 +548,7 @@ class AppStrings {
     // T134(사용자 승인 2026-10-25): 짧게 — 재생 약 2.1초 -> 약 1.4초(추정), 끼울 때
     // 뒤 이탈 경고 음성이 덜 늦도록. 종전 '횡단보도에 진입했습니다.'
     enteredCrosswalkMessage: '횡단보도 진입.',
+    enteredDirectionPrefix: '진입.',
     crossedCrosswalkMessage: '횡단보도를 건넜습니다.',
     approachAheadMessage: '앞에 횡단보도',
     voiceIndicatorLabel: '음성 안내',
@@ -744,6 +750,7 @@ class AppStrings {
     cautionTreeMessage: 'Street tree',
     // T134: 한국어와 같이 짧게. 종전 'You have entered the crosswalk.'
     enteredCrosswalkMessage: 'Entering crosswalk.',
+    enteredDirectionPrefix: 'Entering.',
     crossedCrosswalkMessage: 'You have crossed the crosswalk.',
     approachAheadMessage: 'Crosswalk ahead.',
     voiceIndicatorLabel: 'Voice guidance',

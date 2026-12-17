@@ -789,6 +789,10 @@ class _CameraScreenState extends State<CameraScreen>
         'dur': clsClock.elapsedMilliseconds,
       });
       _feedback.noteClassifierBest(_classifier.lastBestLabel); // T202: 차도 보류 끝 판단용 원값
+      // T235: 기준 미달이어도 평균 1등이 crossed면 끝 장면 힌트(CrossingHold 표).
+      if (_classifier.lastBestLabel == 'crossed') {
+        _crossingHold.noteCrossedBest(DateTime.now());
+      }
     }
     if (result != null) {
       // T138: 같은 설정이 켜져 있으면, 아직 건너지 않았는데(직전 상태가 위·hold가
@@ -867,6 +871,9 @@ class _CameraScreenState extends State<CameraScreen>
       // 아니라서 스스로 멈춘다.
       final label =
           _crossingHold.apply(_guidanceLabel, resolved, DateTime.now());
+      if (_crossingHold.endedByCrossedHint) {
+        EventLog.instance.log('hold.end', {'why': 'crossed_hint', 'from': resolved});
+      }
       // T118: 발밑이 인도라서 일찍 풀었으면 기록하고, 이어지는 crossed의
       // "건넜습니다"를 지키도록 알린다(A2). T140: 위가 6초 이상 이어졌으면
       // 이 프레임에서 바로 "건넜습니다"(`said`=요청함, 실제 재생은 `say` 줄).
@@ -942,13 +949,13 @@ class _CameraScreenState extends State<CameraScreen>
   }
 
   /// T233: 장애물 검출 → 가까운 볼라드·사람이면 진동(걷는 내내, 횡단보도 상태와 무관).
-  /// 처리 프레임 10개 중 5번째(4)에 건다(약 3회/초, 추정) — 분류기(0·5)·차량(1·6)·각도(3)·
-  /// 위치(7)·노면(9)과 겹치지 않게(모델마다 셈이 따로라 정확히 어긋나지는 않는다).
+  /// 처리 프레임 5개 중 5번째(4·9)에 건다 — T234: 10개에 한 번은 12/13 실기기에서 1.6회/초라
+  /// 상자가 한 박자 늦었다(`obs.inf`). 모델마다 셈이 따로라 다른 모델과 정확히 어긋나지는 않는다.
   /// 모델은 다른 isolate에서 돌고, 아직 돌고 있으면 이번 차례는 건너뛴다.
   void _updateObstacle(CameraImage image) {
     if (!_obstacleAlertEnabled || !_obstacleDetector.isReady) return;
     _obstacleFrameCount++;
-    if (_obstacleFrameCount % 10 != 4 || _obstacleDetector.busy) return;
+    if (_obstacleFrameCount % 5 != 4 || _obstacleDetector.busy) return;
     unawaited(_obstacleDetector
         .detect(image, _modelRotations.upright)
         .then((d) {
@@ -959,7 +966,7 @@ class _CameraScreenState extends State<CameraScreen>
       _obstacleBoxes.value = d.boxes;
       final summary = _obstacleSummary.add(d.totalMs, d.infMs, d.preMs, now);
       if (summary != null) EventLog.instance.log('obs.inf', summary);
-      final alert = _obstacleAlerter.pick(d.boxes, now);
+      final alert = _obstacleAlerter.pick(d.boxes, now, still: _isStillNow);
       if (alert == null || !_feedback.obstacleAlert()) return;
       _obstacleAlerter.commit(alert, now);
       EventLog.instance.log('obs.alert', {
@@ -987,12 +994,13 @@ class _CameraScreenState extends State<CameraScreen>
   }
 
   /// T232: 차량 검출 → 다가옴 판정 → 알림. 검출기는 차량 파악 모드([VehicleMode] —
-  /// 횡단보도 상태가 된 뒤, 벗어나고 10초까지)에서만 돈다. 처리 프레임 5개 중 2번째(1·6)에
+  /// 횡단보도 상태가 된 뒤, 벗어나고 10초·걷는 중 3초까지)에서만 돈다. 처리 프레임 5개 중 2번째(1·6)에
   /// 건다 — 분류기(0·5)·각도(3)·위치(7)·노면(9)과 겹치지 않게. 모델은 다른 isolate에서
   /// 돌고, 아직 돌고 있으면 이번 차례는 건너뛴다.
   void _updateVehicle(CameraImage image) {
     if (!_vehicleAlertEnabled || !_vehicleDetector.isReady) return;
-    final change = _vehicleMode.update(_guidanceLabel, DateTime.now());
+    final change = _vehicleMode.update(_guidanceLabel, DateTime.now(),
+        walking: !_isStillNow);
     if (change != null) {
       EventLog.instance.log('veh.mode', change);
       if (change['on'] == false) _vehicleApproach.reset();
@@ -1020,12 +1028,15 @@ class _CameraScreenState extends State<CameraScreen>
       if (summary != null) EventLog.instance.log('veh', summary);
       final state = _guidanceLabel;
       final alert =
-          _vehicleApproach.update(d.boxes, now, gate: true, hfovDeg: hfov);
+          _vehicleApproach.update(d.boxes, now,
+              gate: true, hfovDeg: hfov, walking: !_isStillNow);
       if (alert == null) return;
       EventLog.instance.log('veh.alert', {
         'kind': alert.kind.name,
         'clock': alert.clock,
         'ar': double.parse(alert.areaRatio.toStringAsFixed(2)),
+        'hr': double.parse(alert.heightGrow.toStringAsFixed(2)),
+        'walk': !_isStillNow,
         'h': double.parse(alert.heightRatio.toStringAsFixed(3)),
         'st': state,
       });

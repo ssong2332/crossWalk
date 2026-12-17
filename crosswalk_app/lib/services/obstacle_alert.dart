@@ -11,8 +11,11 @@ const obstacleClassNames = [
 ];
 const obsKickboard = 0;
 const obsBollard = 1;
+const obsCone = 2;
 const obsCar = 3;
 const obsPerson = 4;
+const obsBicycle = 5;
+const obsMotorcycle = 6;
 
 /// 검출 상자 하나. 좌표는 똑바로 선 화면 기준 0~1(가로 x, 세로 y).
 class ObstacleBox {
@@ -50,6 +53,13 @@ const obstacleDrawScore = {
   obsPerson: 0.5,
   obsBollard: 0.5,
   obsKickboard: 0.25,
+  // T234(12/13 실기기 "자전거·오토바이·라바콘이 안 보인다"): 모델은 잡는데 안 그렸다 — 시험
+  // 사진 672장에 1회차 모델을 다시 돌리면 오토바이 54장·자전거 48장·콘 10장에서 잡힘
+  // (`train/field_1213/offline_det.py`). 자전거는 0.86짜리 오검출(짐 카트)도 있어 0.5,
+  // 콘은 1회차 재현율이 낮아(검증 4/14) 킥보드처럼 0.25.
+  obsCone: 0.25,
+  obsBicycle: 0.5,
+  obsMotorcycle: 0.5,
 };
 
 /// 알림 한 건. [side]는 상자 중심이 화면 가로 3등분 중 어디인가(left·front·right).
@@ -86,12 +96,23 @@ class ObstacleAlerter {
       cx < 1 / 3 ? 'left' : (cx > 2 / 3 ? 'right' : 'front');
 
   final Map<String, DateTime> _lastAlert = {};
+  DateTime? _stillSince;
 
-  void reset() => _lastAlert.clear();
+  void reset() {
+    _lastAlert.clear();
+    _stillSince = null;
+  }
 
   /// 알릴 것 하나(가장 큰 상자)를 고른다. 쿨다운은 [commit]해야 걸린다 — 진동을
   /// 못 냈으면(이탈 진동 중) 다음 검출에서 다시 고를 수 있게.
-  ObstacleAlert? pick(List<ObstacleBox> boxes, DateTime now) {
+  ///
+  /// T234(12/13 실기기, 결정 D): 서 있는 동안([still])은 같은 종류·같은 쪽을 한 번만 —
+  /// 신호를 기다리며 볼라드 옆에 서 있을 때 4~5초마다 17번 울렸다. 서기 직전 [cooldown]
+  /// 안에 알린 것도 이미 알린 것으로 본다. 다시 걸으면 4초 쿨다운으로 돌아간다.
+  ObstacleAlert? pick(List<ObstacleBox> boxes, DateTime now,
+      {bool still = false}) {
+    _stillSince = still ? (_stillSince ?? now) : null;
+    final stillFrom = _stillSince?.subtract(cooldown);
     ObstacleAlert? best;
     for (final b in boxes) {
       if (!alertClasses.contains(b.cls) || b.score < alertScore) continue;
@@ -99,6 +120,7 @@ class ObstacleAlerter {
       final side = sideOf(b.cx);
       final last = _lastAlert['${b.cls}/$side'];
       if (last != null && now.difference(last) < cooldown) continue;
+      if (last != null && stillFrom != null && last.isAfter(stillFrom)) continue;
       if (best == null || b.h > best.h) {
         best = ObstacleAlert(b.cls, side, b.h, b.score);
       }

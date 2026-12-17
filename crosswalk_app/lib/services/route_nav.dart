@@ -245,13 +245,15 @@ String turnPreMessage(double ahead, int t, AppLanguage lang) {
 /// 왼쪽·오른쪽 대신 그것을 말한다 — 12/11 실기기에서 "오른쪽으로 도세요" 뒤 가게로 들어감.
 String turnAtMessage(int t, AppLanguage lang, {int? clock}) {
   final ko = lang == AppLanguage.ko;
+  // T236: 횡단보도는 위치만 알린다 — 앱은 신호를 확인하지 않으므로 "건너세요"(횡단
+  // 허가로 들림)를 쓰지 않는다(Astra 판정 R1, `train/field_1214/ASTRA_PRIORITY.md`).
   if (isCrosswalkType(t)) {
     if (clock != null) {
       return ko
-          ? '횡단보도, ${clockPhrase(clock, lang)}으로 건너세요'
-          : "Cross the crosswalk at ${clockPhrase(clock, lang)}";
+          ? '횡단보도는 ${clockPhrase(clock, lang)}입니다'
+          : "The crosswalk is at ${clockPhrase(clock, lang)}";
     }
-    return ko ? '${turnPhrase(t, lang)!}를 건너세요' : 'Cross the ${turnPhrase(t, lang)!}';
+    return ko ? '${turnPhrase(t, lang)!}입니다' : '${turnPhrase(t, lang)!} here';
   }
   if (clock != null) {
     if (clock == 12) return ko ? '이 방향으로 가세요' : 'Go this way';
