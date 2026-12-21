@@ -130,6 +130,11 @@ class CameraScreen extends StatefulWidget {
   /// `_onFrame`에 넣는다. 배포 빌드에서는 항상 null(값은 시뮬레이터 진입점만 넣는다).
   static Stream<CameraImage> Function()? debugFrameSource;
 
+  /// 시뮬레이터: null이 아니면 카메라 미리보기 자리에 이 위젯을 그린다(받은 프레임).
+  /// [debugPreviewAspect]는 그 화면의 가로/세로(장애물 상자 위치 맞춤). 배포 빌드는 null.
+  static Widget Function()? debugPreviewBuilder;
+  static double debugPreviewAspect = 1.0;
+
   @override
   State<CameraScreen> createState() => _CameraScreenState();
 }
@@ -2423,16 +2428,20 @@ class _CameraScreenState extends State<CameraScreen>
     // 텍스트가 실제로 놓이는 상단 칩/하단 판독부에만 각자 불투명 배경을 주고
     // (상단 칩·경고 배너는 이미 자체 배경 보유), 화면 전체 스크림은 없앴다 —
     // 상태 필드는 카메라 원본 밝기 그대로 보인다.
-    final showPreview = !_powerSaveMode &&
-        _controller != null &&
-        _controller!.value.isInitialized;
-    final previewAspect = showPreview ? 1 / _controller!.value.aspectRatio : 1.0;
+    final simPreview = CameraScreen.debugPreviewBuilder;
+    final camReady = _controller != null && _controller!.value.isInitialized;
+    final showPreview = !_powerSaveMode && (camReady || simPreview != null);
+    final previewAspect = camReady
+        ? 1 / _controller!.value.aspectRatio
+        : CameraScreen.debugPreviewAspect;
 
     return Scaffold(
       backgroundColor: _colorBg,
       body: Stack(
         children: [
-          if (showPreview) Positioned.fill(child: _buildFullBleedPreview()),
+          if (showPreview)
+            Positioned.fill(
+                child: camReady ? _buildFullBleedPreview() : simPreview!()),
           // T233: 장애물 검출 상자(개발용 — '개발용 기록'을 켰을 때만). 가로 장착(개발 설정)은
           // 모델 입력 방향이 미리보기와 달라 그리지 않는다.
           if (showPreview && devInfo && _mount == CameraMount.portrait)
