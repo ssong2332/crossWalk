@@ -2315,6 +2315,23 @@ void main() {
       expect(s.audioPolicy.pendingMessage, '앞에 횡단보도');
       expect(lines('say.cancel'), isEmpty);
     });
+
+    testWidgets('예산이 가득해도 합친 문장은 버리지 않는다(건넜습니다까지 잃지 않게)',
+        (tester) async {
+      EventLog.instance.clearForTest();
+      final s = FeedbackService();
+      final now = DateTime.now();
+      s.audioPolicy.markStarted(FeedbackPriority.p1);
+      s.audioPolicy.markFinished(FeedbackPriority.p1,
+          now.subtract(const Duration(seconds: 25)),
+          now.subtract(const Duration(seconds: 2)));
+      s.audioPolicy.putPending(FeedbackPriority.p1, crossed, now);
+      await s.announceRoute(turn);
+      final merged = lines('say').singleWhere((m) => m['text'] == '$crossed $turn');
+      expect(merged['why'], isNot('budget'));
+      expect(merged['act'], isNot('drop'));
+      await _disposeIn(tester, s);
+    });
   });
 
   group('반복 진동 타이머 (T142)', () {

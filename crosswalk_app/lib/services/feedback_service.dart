@@ -1179,7 +1179,8 @@ class FeedbackService {
     final budgetExempt = userReq ||
         message == phase.approachAheadMessage ||
         message == phase.enteredCrosswalkMessage ||
-        message == phase.crossedCrosswalkMessage;
+        // T237: '건넜습니다 + 경로 안내' 합친 문장도 '건넜습니다'처럼 예산으로 버리지 않는다.
+        message.startsWith(phase.crossedCrosswalkMessage);
     // T131: 끼워 넣은 진입 안내 재생 중이면 이탈·회복 P0는 끊지 않고 기다린다.
     if (priority == FeedbackPriority.p0 &&
         audioPolicy.holdsP0ForInsert(rank, now)) {
