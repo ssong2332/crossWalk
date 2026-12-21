@@ -100,8 +100,6 @@ class AudioPolicy {
   P0Rank? _activeRank;
   String? _activeMessage;
   DateTime? _lastSpeechEnd;
-  // T126: 마지막으로 (끊기지 않고) 끝난 P0의 종료 시각 — 대기 항목 TTL의 기준.
-  DateTime? _lastP0End;
   // T131: 재생 중인 발화가 P0 뒤에 끼워 넣은 진입 안내면 그 시작 시각.
   DateTime? _insertStartedAt;
   final List<_Span> _spans = <_Span>[];
@@ -291,7 +289,6 @@ class AudioPolicy {
       _insertStartedAt = null;
     }
     if (current) _lastSpeechEnd = end;
-    if (current && priority == FeedbackPriority.p0) _lastP0End = end;
     if (priority != FeedbackPriority.p0 && countBudget) {
       _spans.add(_Span(start, end));
       final cutoff = end.subtract(budgetWindow);
@@ -325,8 +322,13 @@ class AudioPolicy {
   /// 10/24 실기기: 진입 안내 12건 중 6건이 진입과 함께 시작된 이탈 경고(P0) 뒤에서
   /// 기다리다 처음 요청부터 센 TTL 3초로 버려졌다. 그래서 TTL은 처음 요청과 그
   /// 뒤에 끝난 마지막 P0 종료 중 늦은 쪽부터 센다. P0가 재생 중인 동안은 TTL이
-  /// 흐르지 않는다(상한 [maxPendingWait]만 본다). P1 재생·최소 간격 대기는 전과
-  /// 같다(처음 요청부터).
+  /// 흐르지 않는다(상한 [maxPendingWait]만 본다). 최소 간격 대기는 전과 같다(처음 요청부터).
+  ///
+  /// T238(사용자 승인 2026-12-22): P1 뒤에서 기다리는 P1도 같은 규칙. 전에는 P1 재생
+  /// 중에도 처음 요청부터 3초를 세어, 앞 P1(약 2.7초) + 최소 간격(1.5초)만으로 만료됐다
+  /// (시뮬 12/22 M3 "3시 방향으로 도세요"가 '건넜습니다' 뒤에서, M1·M3 "20미터 앞
+  /// 횡단보도"가 '목적지까지 … 안내합니다' 뒤에서 ttl). 그래서 기준을 마지막 P0 종료에서
+  /// 마지막 발화(등급 무관) 종료로 넓힌다.
   String? pendingExpiry(DateTime now) {
     final pri = pendingPriority;
     final at = pendingAt;
@@ -334,9 +336,11 @@ class AudioPolicy {
     if (now.difference(at) > (pendingMaxWait ?? maxPendingWait)) {
       return 'max_wait';
     }
-    if (_active == FeedbackPriority.p0) return null;
-    final p0End = _lastP0End;
-    final from = p0End != null && p0End.isAfter(at) ? p0End : at;
+    if (_active == FeedbackPriority.p0 || _active == FeedbackPriority.p1) {
+      return null;
+    }
+    final end = _lastSpeechEnd;
+    final from = end != null && end.isAfter(at) ? end : at;
     return isExpired(pri, from, now) ? 'ttl' : null;
   }
 
@@ -367,7 +371,6 @@ class AudioPolicy {
     _activeRank = null;
     _activeMessage = null;
     _lastSpeechEnd = null;
-    _lastP0End = null;
     _insertStartedAt = null;
     _spans.clear();
     clearPending();
