@@ -276,6 +276,7 @@ class WalkInfoService {
     }
     _feedback = feedback;
     feedback.approachInfo = () => approachInfo(feedback.language);
+    feedback.onLeftCrosswalk = _onLeftCrosswalk;
     _sub = (debugPositionSource?.call() ??
             Geolocator.getPositionStream(
               locationSettings: const LocationSettings(
@@ -292,6 +293,7 @@ class WalkInfoService {
     await _sub?.cancel();
     _sub = null;
     _feedback?.approachInfo = null;
+    _feedback?.onLeftCrosswalk = null;
     _feedback = null;
     stopRoute();
     // 감사 12/06 8번: 다시 켰을 때 옛 위치로 검색·경로를 잡지 않게.
@@ -315,27 +317,11 @@ class WalkInfoService {
     final fb = _feedback;
     if (nav == null || fb == null) return;
     final fix = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude));
-    final h = _pickHeading();
-    final atBefore = nav.lastAt;
-    final msg = nav.message(fix.s, fb.language,
-        onCrosswalk: fb.onCrosswalk,
-        heading: h.src == 'compass' ? h.heading : null);
-    _logPos(fix, pos, h, now);
-    if (msg != null) {
-      // 기록에는 위치를 남기지 않는다(docs/EventLog.md).
-      EventLog.instance.log('walk.turn', {'text': msg, 'hsrc': h.src});
-      unawaited(fb.announceRoute(msg));
-      if (nav.arrived) {
-        unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
-        stopRoute();
-        return;
-      }
-      if (nav.lastAt != atBefore) {
-        _headingCheck.noteTurn(now);
-        unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
-      }
-    } else {
+    _logPos(fix, pos, _pickHeading(), now);
+    if (!_announceGuide(nav, fb, fix.s, now)) {
       _checkHeading(nav, fix.s, now, walking: pos.speed >= 0.5);
+    } else if (nav.arrived) {
+      return;
     }
     if (!fb.onCrosswalk &&
         !_rerouting &&
@@ -349,6 +335,36 @@ class WalkInfoService {
       }
     }
     _publish();
+  }
+
+  /// 진행 거리 [s]에서 말할 안내가 있으면 말하고 true. 목적지 근처면 경로도 끝낸다.
+  bool _announceGuide(NavGuide nav, FeedbackService fb, double s, DateTime now) {
+    final h = _pickHeading();
+    final atBefore = nav.lastAt;
+    final msg = nav.message(s, fb.language,
+        onCrosswalk: fb.onCrosswalk,
+        heading: h.src == 'compass' ? h.heading : null);
+    if (msg == null) return false;
+    // 기록에는 위치를 남기지 않는다(docs/EventLog.md).
+    EventLog.instance.log('walk.turn', {'text': msg, 'hsrc': h.src});
+    unawaited(fb.announceRoute(msg));
+    if (nav.arrived) {
+      unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
+      stopRoute();
+    } else if (nav.lastAt != atBefore) {
+      _headingCheck.noteTurn(now);
+      unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
+    }
+    return true;
+  }
+
+  /// T239: 횡단 중이라 막힌 안내를 횡단이 끝나는 순간 마지막 위치로 다시 정한다. 위치는
+  /// 3m 움직여야 와서, 모퉁이에 서 있으면 안내가 끝내 안 나왔다(시뮬 12/23 auto_m1_9).
+  void _onLeftCrosswalk() {
+    final nav = _nav, fb = _feedback, pos = _last;
+    if (nav == null || fb == null || pos == null) return;
+    final s = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude)).s;
+    if (_announceGuide(nav, fb, s, DateTime.now())) _publish();
   }
 
   /// T230: 나침반이 안정적이면 나침반, 아니면 GPS 진행 방향.

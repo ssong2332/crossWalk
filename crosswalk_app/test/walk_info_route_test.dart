@@ -110,4 +110,56 @@ void main() {
     await positions.close();
     await fb.dispose();
   });
+
+  // T239: 시뮬 12/23 auto_m1_9 — hold가 풀릴 때 서 있어 새 위치가 없으면 안내가 안 나왔다.
+  for (final after in ['none', 'crossed']) {
+    test('T239: 횡단 중 막힌 꺾기 안내는 $after로 끝나면 새 위치 없이 한 번 나온다', () async {
+      final turnGeo = {
+        'features': [
+          ...geo['features']!,
+          {
+            'type': 'Feature',
+            'geometry': {
+              'type': 'Point',
+              'coordinates': [lon0, lat0 + dLat100]
+            },
+            'properties': {'turnType': 12},
+          },
+        ]
+      };
+      List<Object?> turns() => EventLog.instance.earlyLines
+          .map((l) => jsonDecode(l) as Map<String, dynamic>)
+          .where((m) => m['ev'] == 'walk.turn')
+          .map((m) => m['text'])
+          .toList();
+      final positions = StreamController<Position>();
+      WalkInfoService.debugPositionSource = () => positions.stream;
+      WalkInfoService.debugHttpGet = (uri, headers) async =>
+          uri.path == '/tmap/routes/pedestrian' ? turnGeo : <String, dynamic>{};
+      final fb = FeedbackService();
+      final w = WalkInfoService.instance;
+      expect(await w.start(fb), isNull);
+      positions.add(at(0));
+      await pumpEventQueue();
+      expect(await w.startRouteTo(dest), isNull);
+
+      unawaited(fb.alert('front', 0.9));
+      positions.add(at(97));
+      await pumpEventQueue();
+      expect(turns(), isEmpty, reason: '횡단 중에는 막는다');
+
+      unawaited(fb.alert(after, 0.9));
+      await pumpEventQueue();
+      expect(turns(), ['왼쪽으로 도세요']);
+
+      unawaited(fb.alert('none', 0.9));
+      positions.add(at(100));
+      await pumpEventQueue();
+      expect(turns(), hasLength(1), reason: '같은 안내를 되풀이하지 않는다');
+
+      await w.stop();
+      await positions.close();
+      await fb.dispose();
+    });
+  }
 }
