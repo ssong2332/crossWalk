@@ -2281,6 +2281,59 @@ void main() {
     });
   });
 
+  group('T237 건넌 직후 꺾기 안내를 건넜습니다와 합침', () {
+    const crossed = '횡단보도를 건넜습니다.';
+    const turn = '9시 방향으로 도세요';
+
+    List<Map<String, dynamic>> lines(String ev) => EventLog.instance.earlyLines
+        .map((l) => jsonDecode(l) as Map<String, dynamic>)
+        .where((m) => m['ev'] == ev)
+        .toList();
+
+    test('12/22 시뮬 M1: P0 재생 중 건넜습니다 대기 -> 꺾기 안내는 버리지 않고 합쳐 대기', () async {
+      EventLog.instance.clearForTest();
+      final s = FeedbackService();
+      addTearDown(s.dispose);
+      await s.alert('none', 0.9);
+      s.audioPolicy.markStarted(FeedbackPriority.p0, message: '10시 방향으로 가세요');
+      s.audioPolicy.putPending(FeedbackPriority.p1, crossed, DateTime.now());
+      await s.announceRoute(turn);
+      expect(s.audioPolicy.pendingMessage, '$crossed $turn');
+      expect(lines('say.cancel').single,
+          allOf(containsPair('text', crossed), containsPair('why', 'merged')));
+      expect(lines('say').where((m) => m['why'] == 'slot_full'), isEmpty);
+    });
+
+    test('대기 중인 것이 건넜습니다가 아니면 종전대로(합치지 않음)', () async {
+      EventLog.instance.clearForTest();
+      final s = FeedbackService();
+      addTearDown(s.dispose);
+      await s.alert('none', 0.9);
+      s.audioPolicy.markStarted(FeedbackPriority.p0, message: '10시 방향으로 가세요');
+      s.audioPolicy.putPending(FeedbackPriority.p1, '앞에 횡단보도', DateTime.now());
+      await s.announceRoute(turn);
+      expect(s.audioPolicy.pendingMessage, '앞에 횡단보도');
+      expect(lines('say.cancel'), isEmpty);
+    });
+
+    testWidgets('예산이 가득해도 합친 문장은 버리지 않는다(건넜습니다까지 잃지 않게)',
+        (tester) async {
+      EventLog.instance.clearForTest();
+      final s = FeedbackService();
+      final now = DateTime.now();
+      s.audioPolicy.markStarted(FeedbackPriority.p1);
+      s.audioPolicy.markFinished(FeedbackPriority.p1,
+          now.subtract(const Duration(seconds: 25)),
+          now.subtract(const Duration(seconds: 2)));
+      s.audioPolicy.putPending(FeedbackPriority.p1, crossed, now);
+      await s.announceRoute(turn);
+      final merged = lines('say').singleWhere((m) => m['text'] == '$crossed $turn');
+      expect(merged['why'], isNot('budget'));
+      expect(merged['act'], isNot('drop'));
+      await _disposeIn(tester, s);
+    });
+  });
+
   group('반복 진동 타이머 (T142)', () {
     final t0 = DateTime(2026, 10, 27, 12, 0, 0);
 

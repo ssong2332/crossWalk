@@ -1179,7 +1179,8 @@ class FeedbackService {
     final budgetExempt = userReq ||
         message == phase.approachAheadMessage ||
         message == phase.enteredCrosswalkMessage ||
-        message == phase.crossedCrosswalkMessage;
+        // T237: '건넜습니다 + 경로 안내' 합친 문장도 '건넜습니다'처럼 예산으로 버리지 않는다.
+        message.startsWith(phase.crossedCrosswalkMessage);
     // T131: 끼워 넣은 진입 안내 재생 중이면 이탈·회복 P0는 끊지 않고 기다린다.
     if (priority == FeedbackPriority.p0 &&
         audioPolicy.holdsP0ForInsert(rank, now)) {
@@ -2345,7 +2346,16 @@ class FeedbackService {
   Future<void> announceRoute(String message,
       {bool userRequested = false, bool supersedes = false}) async {
     if (userRequested) _userRequestedMessage = message;
-    await _speak(message,
+    // T237(사용자 승인 2026-12-22): 건넌 직후 꺾기 안내가 오면 대기 슬롯 한 칸을
+    // '건넜습니다'가 차지해 slot_full로 버려졌다(시뮬 M1 12/22, "9시 방향으로 도세요"
+    // 한 번도 안 나옴). 대기 중인 '건넜습니다'와 합쳐 한 문장으로 말한다.
+    final crossed = AppStrings.of(_language).crossedCrosswalkMessage;
+    final merge = !userRequested && audioPolicy.pendingMessage == crossed;
+    if (merge) {
+      audioPolicy.clearPending();
+      EventLog.instance.log('say.cancel', {'text': crossed, 'why': 'merged'});
+    }
+    await _speak(merge ? '$crossed $message' : message,
         priority: FeedbackPriority.p1,
         userRequested: userRequested,
         supersedes: supersedes);
