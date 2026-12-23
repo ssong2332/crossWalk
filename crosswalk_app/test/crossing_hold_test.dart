@@ -128,4 +128,17 @@ void main() {
       expect(h.releasedHoldStartedAt, isNull);
     });
   });
+
+  test('T240: groundFrames 3이면 발밑 인도 2회로는 안 풀리고 3회에 풀린다', () {
+    final h = CrossingHold();
+    String step(int s) => h.apply(s == 0 ? 'front' : hold, 'none', at(s),
+        groundFrames: CrossingHold.quietGroundReleaseFrames);
+    expect(step(0), hold);
+    h.noteGround(1.0);
+    h.noteGround(1.0);
+    expect(step(1), hold);
+    h.noteGround(1.0);
+    expect(step(2), 'none');
+    expect(h.releasedByGround, isTrue);
+  });
 }

@@ -153,4 +153,32 @@ void main() {
       expect(s.decidePhaseMessage('none', 'none', after(5)), isNull);
     });
   });
+
+  group('T240 말없이 해제', () {
+    final t0 = DateTime(2026, 12, 23, 12);
+    DateTime at(int s) => t0.add(Duration(seconds: s));
+    FeedbackService released() {
+      final s = FeedbackService();
+      final said = s.noteHoldReleasedByGround(at(2),
+          holdStartedAt: t0, crossed: true, quiet: true);
+      expect(said, isFalse);
+      expect(s.decidePhaseMessage('front', 'none', at(2)), isNull);
+      return s;
+    }
+
+    test('오래 건넜어도 해제 순간 "건넜습니다"를 말하지 않는다', released);
+
+    test('hold 시작 10초 안에 다시 위·approach면 침묵, 뒤에는 말한다', () {
+      expect(released().decidePhaseMessage('none', 'front', at(5)), isNull);
+      expect(released().decidePhaseMessage('none', 'approach', at(5)), isNull);
+      expect(released().decidePhaseMessage('none', 'front', at(11)), isNotNull);
+      expect(
+          released().decidePhaseMessage('none', 'approach', at(11)), isNotNull);
+    });
+
+    test('해제 뒤 분류기가 crossed를 내면 지금처럼 "건넜습니다"', () {
+      expect(released().decidePhaseMessage('none', 'crossed', at(5)),
+          '횡단보도를 건넜습니다.');
+    });
+  });
 }

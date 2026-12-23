@@ -467,6 +467,17 @@ class _CameraScreenState extends State<CameraScreen>
           EventLog.instance.log('model', {'name': 'obs', 'ok': false, 'err': '$e'});
           modelBroken = true;
         }
+        // T240: hold 동안 발밑이 인도인지 보는 노면 모델. 실패하면 10초 규칙만 남는다.
+        loadClock.reset();
+        try {
+          await _surfaceEstimator.init();
+          EventLog.instance.log('model',
+              {'name': 'surface', 'ok': true, 'dur': loadClock.elapsedMilliseconds});
+        } catch (e) {
+          debugPrint('[T240] 노면 모델 초기화 실패(hold 10초 규칙만): $e');
+          EventLog.instance
+              .log('model', {'name': 'surface', 'ok': false, 'err': '$e'});
+        }
         // 감사 3: 모델을 여는 사이 화면이 닫혔으면 방금 만든 세션을 닫는다.
         if (!mounted) {
           _closeModels();
@@ -638,6 +649,7 @@ class _CameraScreenState extends State<CameraScreen>
     _classifier.dispose();
     _angleEstimator.dispose();
     _positionEstimator.dispose();
+    _surfaceEstimator.dispose();
   }
 
   // T37: manual, off-by-default flashlight/torch toggle — see docs/Tasks.md
@@ -865,8 +877,13 @@ class _CameraScreenState extends State<CameraScreen>
       // "횡단 중"으로 붙잡는다(CrossingHold 표). 그동안 방향 안내는 멈추고
       // alert도 부르지 않는다 — 각도·위치 갱신은 `_guidanceLabel`이 위가
       // 아니라서 스스로 멈춘다.
-      final label =
-          _crossingHold.apply(_guidanceLabel, resolved, DateTime.now());
+      // T240: 노면 스위치가 꺼져 있으면 3회 연속을 보고 말없이 푼다.
+      final quietRelease = !_surfaceRunning;
+      final label = _crossingHold.apply(
+          _guidanceLabel, resolved, DateTime.now(),
+          groundFrames: quietRelease
+              ? CrossingHold.quietGroundReleaseFrames
+              : CrossingHold.groundReleaseFrames);
       // T118: 발밑이 인도라서 일찍 풀었으면 기록하고, 이어지는 crossed의
       // "건넜습니다"를 지키도록 알린다(A2). T140: 위가 6초 이상 이어졌으면
       // 이 프레임에서 바로 "건넜습니다"(`said`=요청함, 실제 재생은 `say` 줄).
@@ -877,13 +894,15 @@ class _CameraScreenState extends State<CameraScreen>
         final said = _feedback.noteHoldReleasedByGround(DateTime.now(),
             holdStartedAt: _crossingHold.releasedHoldStartedAt,
             crossed: _crossingHold.releasedAfterLongCrossing,
-            onDuration: onDur);
+            onDuration: onDur,
+            quiet: quietRelease);
         final walk = _feedback.lastReleaseWalk;
         final stillRatio = _feedback.lastReleaseStillRatio;
         EventLog.instance.log('hold.end', {
           'why': 'ground',
           'to': label,
           'said': said,
+          if (quietRelease) 'quiet': true,
           'dur': onDur == null ? null : onDur.inMilliseconds / 1000,
           if (walk != null) 'walk_ms': walk.inMilliseconds,
           if (stillRatio != null)
@@ -1335,8 +1354,14 @@ class _CameraScreenState extends State<CameraScreen>
   }
 
   void _updateSurfaceGuidance(CameraImage image) {
-    if (!_surfaceRunning) return;
+    // T240: 스위치가 꺼져 있으면 hold 동안에만 돌고 발밑 확인(noteGround)에만 쓴다.
+    // 프레임은 늘 세어 분류기·각도·위치와 같은 프레임에 겹치지 않게 한다.
     _surfaceFrameCount++;
+    final holdOnly = !_surfaceRunning;
+    if (holdOnly &&
+        (!_surfaceEstimator.isReady || !_crossingHold.isHolding)) {
+      return;
+    }
     if (_surfaceFrameCount % 10 != 9) return;
     final rot = _modelRotations.upright;
     final surfClock = Stopwatch()..start();
@@ -1345,10 +1370,10 @@ class _CameraScreenState extends State<CameraScreen>
       EventLog.instance.log('surf', {'ok': false, 'dur': surfClock.elapsedMilliseconds});
       return;
     }
-    _crosswalkGate.note(f.crosswalkAll, DateTime.now());
+    if (!holdOnly) _crosswalkGate.note(f.crosswalkAll, DateTime.now());
     // T138: 발밑(맨 아래 1/6 줄) 비율 — 연석 위 오판 확인(CurbFrontGate 표).
     final foot = _surfaceEstimator.lastFoot;
-    if (foot != null) _curbFrontGate.note(foot, DateTime.now());
+    if (!holdOnly && foot != null) _curbFrontGate.note(foot, DateTime.now());
     // T118: hold 중이면 발밑(앞 구역)이 인도·점자블록인지 센다(CrossingHold 표).
     _crossingHold.noteGround(f.front.sidewalk + f.front.linear + f.front.dot);
     // T106: 세 칸의 비율 — 순서 [인도, 차도, 선형, 점형] (docs/EventLog.md).
@@ -1374,7 +1399,9 @@ class _CameraScreenState extends State<CameraScreen>
       if (foot != null) 'foot': [foot.ground, foot.crosswalk],
       'st': _fieldState,
       'dur': surfClock.elapsedMilliseconds,
+      if (holdOnly) 'hold': true,
     });
+    if (holdOnly) return;
     // 상태 게이트(판정표 §2): none/crossed에서만 말한다. 무판정·오류·횡단보도
     // 위·hold·approach면 SurfaceGuide가 상태를 비우고 아무것도 내지 않는다.
     final now = DateTime.now();
