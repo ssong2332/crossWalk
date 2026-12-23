@@ -209,6 +209,8 @@ void main() {
       expect(n.targetBearing(10), closeTo(0, 1)); // 북쪽
       expect(n.turnPending(85), isTrue); // 15m 앞 회전, 아직 안 말함
       n.message(90, ko);
+      expect(n.turnPending(90), isTrue); // T241: 요청만 하고 아직 말하지 않음
+      n.finishAt(n.asking!);
       expect(n.turnPending(90), isFalse);
       expect(n.targetBearing(92), closeTo(270, 1)); // 말한 회전 뒤 서쪽
     });
