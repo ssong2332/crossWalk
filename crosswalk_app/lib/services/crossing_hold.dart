@@ -48,6 +48,10 @@ import 'direction_resolver.dart';
 /// 위 지속 = 최종 상태가 위가 아닌 곳(hold 제외)에서 위로 들어온 시각부터 해제
 /// 시각까지. 그 사이 위 ↔ hold 오감은 이어진 것으로 본다. 10초 만료 해제는 바꾸지
 /// 않는다. 6초는 추정값 — 기록 적용 결과는 `docs/Tasks.md` T140.
+///
+/// T240(사용자 승인 2026-12-23): 노면·주의 구역 스위치가 **꺼져 있어도** hold 동안에는
+/// 노면 판정을 돌려 [quietGroundReleaseFrames]회 연속이면 **말없이** 해제한다("건넜습니다"
+/// 없음 — 연석에 선 채 말한 것이 기록 114건 중 24건이라 믿을 수 없다).
 class CrossingHold {
   static const Duration holdDuration = Duration(seconds: 10);
 
@@ -56,6 +60,9 @@ class CrossingHold {
 
   /// T118: 연속 횟수. 노면 판정은 약 0.5초마다 한 번이다(처리 프레임 10개 중 1개).
   static const int groundReleaseFrames = 2;
+
+  /// T240: 말없이 풀 때의 연속 횟수. 기록 재적용: 길 한가운데서 풀린 것 198번 중 4번.
+  static const int quietGroundReleaseFrames = 3;
 
   /// T140: 발밑 인도 해제 때 "건넜습니다"를 낼 최소 위 지속(추정값).
   static const Duration groundReleaseCrossedMinOn = Duration(seconds: 6);
@@ -103,7 +110,9 @@ class CrossingHold {
   }
 
   /// 직전 최종 상태 [current]와 이번 판정 [detected]로 실제로 쓸 상태를 낸다.
-  String apply(String current, String detected, DateTime now) {
+  /// [groundFrames]는 발밑 인도로 볼 연속 횟수(T240: 스위치가 꺼져 있으면 3).
+  String apply(String current, String detected, DateTime now,
+      {int groundFrames = groundReleaseFrames}) {
     _releasedByGround = false;
     _releasedHoldStartedAt = null;
     _releasedOnDuration = null;
@@ -112,7 +121,7 @@ class CrossingHold {
         (current == holdLabel && _since != null);
     if (gap && wasOn) {
       _since ??= now;
-      if (_groundStreak >= groundReleaseFrames) {
+      if (_groundStreak >= groundFrames) {
         _releasedByGround = true;
         _releasedHoldStartedAt = _since;
         if (_onSince != null) _releasedOnDuration = now.difference(_onSince!);

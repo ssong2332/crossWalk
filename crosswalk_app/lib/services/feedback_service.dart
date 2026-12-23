@@ -279,6 +279,10 @@ class FeedbackService {
   /// T118 보완: hold 시작부터의 창 — `CrossingHold.holdDuration`과 같은 10초.
   static const holdStartCrossedWindow = Duration(seconds: 10);
 
+  /// T240: 말없이 푼 hold가 원래 끝났을 시각(hold 시작 + 10초). 그 전에는 다시 위·approach가
+  /// 되어도 hold였을 때처럼 "횡단보도 진입"·"앞에 횡단보도"를 말하지 않는다.
+  DateTime? _quietPhaseUntil;
+
   /// T140: 오래 건넌 뒤 발밑 인도로 풀렸다 — 다음 none/approach에서 "건넜습니다".
   bool _crossedOnGroundRelease = false;
 
@@ -321,8 +325,16 @@ class FeedbackService {
   /// alert(none/approach)에서 "건넜습니다"를 낸다.
   /// T157 A: [onDuration](위 지속)이 있으면 그중 걸은 시간이 [groundCrossedMinWalk]보다
   /// 짧을 때 말하지 않는다(서서 줄무늬를 본 것). 실제로 "건넜습니다"를 낼지 돌려준다.
+  /// T240: [quiet]면 [crossed]와 상관없이 말하지 않고, hold가 원래 끝났을 때까지 진입·
+  /// 접근 안내도 쉰다([_quietPhaseUntil]).
   bool noteHoldReleasedByGround(DateTime now,
-      {DateTime? holdStartedAt, bool crossed = false, Duration? onDuration}) {
+      {DateTime? holdStartedAt,
+      bool crossed = false,
+      Duration? onDuration,
+      bool quiet = false}) {
+    if (quiet) crossed = false;
+    _quietPhaseUntil =
+        quiet ? (holdStartedAt ?? now).add(holdStartCrossedWindow) : null;
     _holdReleasedByGroundAt = now;
     _releasedHoldStartedAt = holdStartedAt;
     _lastReleaseWalk = null;
@@ -899,6 +911,13 @@ class FeedbackService {
     // 생기면 재검토.
     final approaching = detectedClass == 'approach' &&
         (previousClass == 'none' || previousClass == '');
+    if (detectedClass == 'crossed') _quietPhaseUntil = null;
+    final quietUntil = _quietPhaseUntil;
+    if ((entering || approaching) &&
+        quietUntil != null &&
+        now.isBefore(quietUntil)) {
+      return null;
+    }
     if (!entering && !exiting && !approaching) return null;
 
     final strings = AppStrings.of(_language);
