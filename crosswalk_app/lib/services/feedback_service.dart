@@ -1169,6 +1169,8 @@ class FeedbackService {
     bool afterP0 = false,
     bool atP0Cut = false,
     bool userRequested = false,
+    bool mustSay = false,
+    void Function(String result)? onEnd,
   }) async {
     final now = DateTime.now();
     // T207 ①(사용자 승인 2026-11-25): 사용자가 요청한 낭독(검색 목록)은 예산을 보지도
@@ -1177,6 +1179,7 @@ class FeedbackService {
     final phase = AppStrings.of(_language);
     // T207 ①: 앞에 횡단보도·진입·건넜습니다는 예산 때문에 버리지 않는다(예산에는 누적).
     final budgetExempt = userReq ||
+        mustSay || // T241: 지금 꺾을 방향.
         message == phase.approachAheadMessage ||
         message == phase.enteredCrosswalkMessage ||
         // T237: '건넜습니다 + 경로 안내' 합친 문장도 '건넜습니다'처럼 예산으로 버리지 않는다.
@@ -1315,6 +1318,7 @@ class FeedbackService {
       finishSpeechGeneration(generation);
       audioPolicy.markFinished(priority, start, end,
           current: current, countBudget: !userReq);
+      onEnd?.call(result);
       // T131: 끼워 넣은 진입 안내가 끝나면(끊겼어도) 기다리게 한 P0를 내보낸다.
       // T132 ②: 바로 재생된 진입 안내도 같다.
       if (inserted) _releaseInsertHeld();
@@ -1910,6 +1914,7 @@ class FeedbackService {
     _drainTimer?.cancel();
     _drainTimer = null;
     audioPolicy.clearPending();
+    _dropTurn();
     _insertHoldTimer?.cancel();
     _insertHoldTimer = null;
     _insertHeld = null;
@@ -2361,6 +2366,70 @@ class FeedbackService {
         supersedes: supersedes);
   }
 
+  /// T241(사용자 승인 2026-12-23): 지금 꺾을 방향 안내. 무음 예산으로 버리지 않고, 대기
+  /// 슬롯 대신 여기서 차례를 기다린다(슬롯의 '건넜습니다' 등이 먼저). 말하기 직전에
+  /// [text]로 지금 말할 문장을 다시 받고(null이면 버림), 끝까지 말하지 못하면 한 번 더
+  /// 말한다. [done]은 끝났을 때 한 번 — again이면 말하지 못해 나중에 다시 정해야 한다.
+  /// [asked]는 처음 요청한 문장(기록용). 새 안내가 오면 기다리던 안내를 대신한다.
+  void announceTurn(String asked, String? Function() text,
+      void Function({required bool again}) done) {
+    _turn?.done(again: false);
+    _turn = _TurnCue(asked, text, done);
+    _pumpTurn();
+    if (_turn != null) {
+      EventLog.instance.log('say', {
+        'text': asked,
+        'p': FeedbackPriority.p1.index,
+        'act': SpeechAction.queue.name,
+        'why': 'turn_wait',
+      });
+    }
+  }
+
+  static const _turnPoll = Duration(milliseconds: 250);
+  _TurnCue? _turn;
+  Timer? _turnTimer;
+
+  void _pumpTurn() {
+    _turnTimer?.cancel();
+    _turnTimer = null;
+    final cue = _turn;
+    if (cue == null) return;
+    final active = audioPolicy.activePriority;
+    final gapEnd = audioPolicy.nextAllowedAt;
+    if (active == FeedbackPriority.p0 ||
+        active == FeedbackPriority.p1 ||
+        audioPolicy.pendingPriority != null ||
+        (active == null && gapEnd != null && DateTime.now().isBefore(gapEnd))) {
+      _turnTimer = Timer(_turnPoll, _pumpTurn);
+      return;
+    }
+    _turn = null;
+    final text = cue.text();
+    if (text == null) {
+      EventLog.instance
+          .log('say.cancel', {'text': cue.asked, 'why': 'turn_stale'});
+      return;
+    }
+    unawaited(_speak(text, priority: FeedbackPriority.p1, mustSay: true,
+        onEnd: (result) {
+      if (result != 'done' && !cue.retried && _turn == null) {
+        cue.retried = true;
+        _turn = cue;
+        _pumpTurn();
+      } else {
+        cue.done(again: false);
+      }
+    }));
+  }
+
+  void _dropTurn() {
+    _turnTimer?.cancel();
+    _turnTimer = null;
+    _turn?.done(again: true);
+    _turn = null;
+  }
+
   /// T231: 말로 검색 — 듣기 전에 재생 중인 음성을 멈춰 마이크가 앱 목소리를 듣지 않게.
   Future<void> stopSpeech() async {
     try {
@@ -2390,6 +2459,7 @@ class FeedbackService {
     directionTimer.stop();
     _vibModule?.onLinkAnnounce = null;
     _vibModule?.onNotFoundAnnounce = null;
+    _dropTurn();
     await _tts.stop();
     _vibrationTimer?.cancel();
     _drainTimer?.cancel();
@@ -2402,4 +2472,13 @@ class FeedbackService {
     isSpeaking.dispose();
     isVibrating.dispose();
   }
+}
+
+/// T241: 말할 차례를 기다리는 꺾기 안내 하나([FeedbackService.announceTurn]).
+class _TurnCue {
+  final String asked;
+  final String? Function() text;
+  final void Function({required bool again}) done;
+  bool retried = false;
+  _TurnCue(this.asked, this.text, this.done);
 }

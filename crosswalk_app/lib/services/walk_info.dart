@@ -9,6 +9,7 @@ import 'package:meta/meta.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
 import '../localization/app_strings.dart';
+import 'audio_policy.dart';
 import 'event_log.dart';
 import 'feedback_service.dart';
 import 'route_nav.dart';
@@ -341,7 +342,7 @@ class WalkInfoService {
   bool _announceGuide(NavGuide nav, FeedbackService fb, double s, DateTime now,
       {bool pre = true}) {
     final h = _pickHeading();
-    final atBefore = nav.lastAt;
+    final askedBefore = nav.asking;
     final msg = nav.message(s, fb.language,
         onCrosswalk: fb.onCrosswalk,
         heading: h.src == 'compass' ? h.heading : null,
@@ -349,15 +350,45 @@ class WalkInfoService {
     if (msg == null) return false;
     // 기록에는 위치를 남기지 않는다(docs/EventLog.md).
     EventLog.instance.log('walk.turn', {'text': msg, 'hsrc': h.src});
-    unawaited(fb.announceRoute(msg));
+    final at = nav.asking;
     if (nav.arrived) {
+      unawaited(fb.announceRoute(msg));
       unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
       stopRoute();
-    } else if (nav.lastAt != atBefore) {
-      _headingCheck.noteTurn(now);
+    } else if (at != null && at != askedBefore) {
+      fb.announceTurn(msg, () => _turnNow(nav, fb, at, msg, now),
+          ({required again}) => nav.finishAt(at, again: again));
       unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
+    } else {
+      unawaited(fb.announceRoute(msg));
     }
     return true;
+  }
+
+  /// T241: 꺾기 안내 [i]를 말하기 직전에 부른다 — 지금 말할 문장, 더는 맞지 않으면 null.
+  String? _turnNow(NavGuide nav, FeedbackService fb, int i, String asked,
+      DateTime askedAt) {
+    final pos = _last;
+    if (!identical(nav, _nav) || pos == null) return null;
+    if (fb.onCrosswalk) {
+      nav.finishAt(i, again: true); // 다 건너면 [_onLeftCrosswalk]가 다시 정한다.
+      return null;
+    }
+    final now = DateTime.now();
+    final h = _pickHeading();
+    final heading = h.src == 'compass' ? h.heading : null;
+    final s = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude)).s;
+    // 나침반이 없으면 이미 돌았는지 모르므로 종전 대기 상한까지만 말한다.
+    final text = heading == null &&
+            now.difference(askedAt) > AudioPolicy.maxPendingWait
+        ? null
+        : nav.atNow(i, s, fb.language, heading: heading, asked: asked);
+    if (text == null) {
+      nav.finishAt(i);
+    } else {
+      _headingCheck.noteTurn(now);
+    }
+    return text;
   }
 
   /// T239: 횡단 중이라 막힌 안내를 횡단이 끝나는 순간 마지막 위치로 다시 정한다. 위치는

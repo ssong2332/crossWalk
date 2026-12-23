@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:crosswalk_app/services/audio_policy.dart';
 import 'package:crosswalk_app/services/event_log.dart';
 import 'package:crosswalk_app/services/feedback_service.dart';
 import 'package:crosswalk_app/services/walk_info.dart';
@@ -167,4 +168,56 @@ void main() {
       await fb.dispose();
     });
   }
+
+  test('T241: 기다리던 꺾기 안내는 횡단에 들어가면 말하지 않고, 다 건너면 다시 정한다', () async {
+    final turnGeo = {
+      'features': [
+        ...geo['features']!,
+        {
+          'type': 'Feature',
+          'geometry': {
+            'type': 'Point',
+            'coordinates': [lon0, lat0 + dLat100]
+          },
+          'properties': {'turnType': 12},
+        },
+      ]
+    };
+    List<Object?> texts(String ev) => EventLog.instance.earlyLines
+        .map((l) => jsonDecode(l) as Map<String, dynamic>)
+        .where((m) => m['ev'] == ev)
+        .map((m) => m['text'])
+        .toList();
+    final positions = StreamController<Position>();
+    WalkInfoService.debugPositionSource = () => positions.stream;
+    WalkInfoService.debugHttpGet = (uri, headers) async =>
+        uri.path == '/tmap/routes/pedestrian' ? turnGeo : <String, dynamic>{};
+    final fb = FeedbackService();
+    final w = WalkInfoService.instance;
+    expect(await w.start(fb), isNull);
+    positions.add(at(0));
+    await pumpEventQueue();
+    expect(await w.startRouteTo(dest), isNull);
+
+    fb.audioPolicy.markStarted(FeedbackPriority.p0, message: 'x');
+    positions.add(at(97));
+    await pumpEventQueue();
+    expect(texts('walk.turn'), ['왼쪽으로 도세요']);
+    expect(w.nav!.asking, isNotNull);
+
+    unawaited(fb.alert('front', 0.9));
+    final now = DateTime.now();
+    fb.audioPolicy.markFinished(FeedbackPriority.p0, now, now);
+    await Future<void>.delayed(const Duration(milliseconds: 2500));
+    expect(w.nav!.asking, isNull);
+    expect(texts('say.cancel'), contains('왼쪽으로 도세요'));
+
+    unawaited(fb.alert('crossed', 0.9));
+    await pumpEventQueue();
+    expect(texts('walk.turn'), ['왼쪽으로 도세요', '왼쪽으로 도세요']);
+
+    await w.stop();
+    await positions.close();
+    await fb.dispose();
+  });
 }
