@@ -434,7 +434,7 @@ Q1 판정표:
 
 | 변경 | 내용 | 코드 |
 |---|---|---|
-| T235 끝 장면 힌트 | 위→none/approach로 hold가 시작되는 순간, 직전 1.5초 안에 분류기 평균 1등이 crossed(기준 0.55 미달 포함)였으면 hold 대신 crossed("건넜습니다"). 기록 재적용: 12/14 끝 안내 누락 7곳 중 4곳 살림, 횡단 중간 hold 4곳 오발동 0, 시뮬 4/6·0 | `CrossingHold.noteCrossedBest`·`apply`, 기록 `hold.end` why=`crossed_hint` |
+| T235 끝 장면 힌트 | 위→none/approach로 hold가 시작되는 순간, 직전 1.5초 안에 분류기 평균 1등이 crossed(기준 0.55 미달 포함)였으면 hold로 3초 붙잡은 뒤 crossed("건넜습니다", 2026-12-23 승인 — 그 전에는 바로 냈다. 그사이 위가 보이면 취소). 기록 재적용: 12/14 끝 안내 누락 7곳 중 4곳 살림, 횡단 중간 hold 4곳 오발동 0, 시뮬 4/6·0 | `CrossingHold.noteCrossedBest`·`apply`, 기록 `hold.end` why=`crossed_hint` |
 | T235 건넘 끼우기 | 대기 중인 "횡단보도를 건넜습니다."도 진입 안내처럼 P0가 끝나면 최소 간격 없이 끼우고, 재생 중엔 이탈·회복 P0가 기다린다(차도·차량 danger는 끊음). 12/14 17:07:36 7.8초 지연 | `FeedbackService._speak` |
 | T236 R9 진입+보통 이탈 결합 (시험, 사용자 승인 2026-12-17) | 같은 프레임에 진입과 **보통** 이탈이 나면 "진입. 2시 방향으로 가세요."(P0 이탈 순위) 한 번, 진입 안내는 따로 내지 않는다(`say.combine`). 강한 이탈·가장자리·빠른 상승은 T121 F2 그대로(이탈 먼저, 진입은 대기). `combineEntryDirection`=false면 종전 동작 | `FeedbackService.alert`·`combinedEntryMessage`, `AppStrings.enteredDirectionPrefix` |
 | T236 R2 끝 안내 재확인 | 보류한 "왼쪽/오른쪽 끝입니다"는 말하기 직전 프레임이 끝이 아니면 취소(12/14 기록 줄 9089~9104) | `decideHeldRecovery(atEdgeNow:)` |

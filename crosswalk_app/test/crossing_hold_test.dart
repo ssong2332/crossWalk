@@ -58,12 +58,15 @@ void main() {
       expect(CrossingHold.crossedHintWindow, const Duration(milliseconds: 1500));
     });
 
-    test('위 -> none/approach 순간 1.5초 안에 crossed 1등이 있었으면 crossed', () {
+    test('위 -> none/approach 순간 1.5초 안에 crossed 1등이 있었으면 3초 뒤 crossed', () {
       for (final on in ['front', 'left', 'right']) {
         for (final gap in ['none', 'approach']) {
           final h = CrossingHold();
           h.noteCrossedBest(ms(0));
-          expect(h.apply(on, gap, ms(1500)), 'crossed', reason: '$on -> $gap');
+          expect(h.apply(on, gap, ms(1500)), hold, reason: '$on -> $gap');
+          expect(h.endedByCrossedHint, isFalse);
+          expect(h.apply(hold, gap, ms(4499)), hold);
+          expect(h.apply(hold, gap, ms(4500)), 'crossed', reason: '$on -> $gap');
           expect(h.endedByCrossedHint, isTrue);
           expect(h.isHolding, isFalse);
         }
@@ -97,8 +100,34 @@ void main() {
     test('힌트는 한 번 쓰면 비운다', () {
       final h = CrossingHold();
       h.noteCrossedBest(ms(0));
-      expect(h.apply('front', 'none', ms(100)), 'crossed');
-      expect(h.apply('front', 'none', ms(200)), hold);
+      expect(h.apply('front', 'none', ms(100)), hold);
+      expect(h.apply(hold, 'none', ms(3100)), 'crossed');
+      expect(h.apply('front', 'none', ms(3200)), hold);
+      expect(h.apply(hold, 'none', ms(6300)), hold);
+      expect(h.endedByCrossedHint, isFalse);
+    });
+
+    test('기다리는 동안 위가 보이면 취소, 발밑 인도로는 일찍 풀지 않는다', () {
+      final h = CrossingHold();
+      h.noteCrossedBest(ms(0));
+      expect(h.apply('front', 'none', ms(100)), hold);
+      h.noteGround(1.0);
+      h.noteGround(1.0);
+      h.noteGround(1.0);
+      expect(h.apply(hold, 'none', ms(1000)), hold);
+      expect(h.releasedByGround, isFalse);
+      expect(h.apply(hold, 'front', ms(2000)), 'front');
+      expect(h.apply('front', 'none', ms(4000)), hold);
+      expect(h.apply(hold, 'none', ms(7500)), hold);
+      expect(h.endedByCrossedHint, isFalse);
+    });
+
+    test('10초 넘게 판정이 끊기면 늦은 crossed를 내지 않는다', () {
+      final h = CrossingHold();
+      h.noteCrossedBest(ms(0));
+      expect(h.apply('front', 'none', ms(100)), hold);
+      expect(h.apply(hold, 'none', ms(10100)), 'none');
+      expect(h.endedByCrossedHint, isFalse);
     });
 
     test('위 -> 위는 힌트가 있어도 그대로', () {
