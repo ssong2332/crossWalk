@@ -112,8 +112,13 @@ void main() {
   });
 
   // T239: 시뮬 12/23 auto_m1_9 — hold가 풀릴 때 서 있어 새 위치가 없으면 안내가 안 나왔다.
-  for (final after in ['none', 'crossed']) {
-    test('T239: 횡단 중 막힌 꺾기 안내는 $after로 끝나면 새 위치 없이 한 번 나온다', () async {
+  // auto_m3_5 s1047 — 마지막 위치가 멀면(12m 밖) 예고를 내지 않고 다음 위치를 기다린다.
+  for (final (after, lastM, said) in [
+    ('none', 97.0, ['왼쪽으로 도세요']),
+    ('crossed', 97.0, ['왼쪽으로 도세요']),
+    ('crossed', 82.0, <String>[]),
+  ]) {
+    test('T239: 횡단이 $after로 끝나면 마지막 위치(${lastM}m)로 꺾기 안내만 다시 정한다', () async {
       final turnGeo = {
         'features': [
           ...geo['features']!,
@@ -144,18 +149,18 @@ void main() {
       expect(await w.startRouteTo(dest), isNull);
 
       unawaited(fb.alert('front', 0.9));
-      positions.add(at(97));
+      positions.add(at(lastM));
       await pumpEventQueue();
       expect(turns(), isEmpty, reason: '횡단 중에는 막는다');
 
       unawaited(fb.alert(after, 0.9));
       await pumpEventQueue();
-      expect(turns(), ['왼쪽으로 도세요']);
+      expect(turns(), said);
 
       unawaited(fb.alert('none', 0.9));
       positions.add(at(100));
       await pumpEventQueue();
-      expect(turns(), hasLength(1), reason: '같은 안내를 되풀이하지 않는다');
+      expect(turns(), ['왼쪽으로 도세요'], reason: '꺾기 안내는 한 번만 나온다');
 
       await w.stop();
       await positions.close();
