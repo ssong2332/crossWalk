@@ -85,7 +85,8 @@ void main() {
       expect(h.releasedOnDuration, isNull);
       h.apply('approach', 'front', at(20));
       expect(h.apply('front', 'none', at(28)), hold);
-      expect(h.apply(hold, 'crossed', at(29)), 'crossed');
+      expect(h.apply(hold, 'crossed', at(29)), hold); // T242: 3초 붙잡음
+      expect(h.apply(hold, 'crossed', at(32)), 'crossed');
       expect(h.releasedOnDuration, isNull);
     });
 
