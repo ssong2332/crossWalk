@@ -60,10 +60,21 @@ import 'direction_resolver.dart';
 /// 4곳 중 오발동 0, 시뮬 4/6 살림·오발동 0. 1.0~3.0초 모두 같은 결과라 1.5초로 정함.
 /// 2026-12-23(사용자 승인): 이 경로도 [crossedDelay]만큼 붙잡은 뒤 낸다(시뮬 M1에서 차도
 /// 끝 3.5m 전에 바로 crossed). 그사이 위가 보이면 취소, [holdDuration]을 넘기면 안 낸다.
+///
+/// T242(2026-12-23, 사용자 승인): **crossed를 3초 붙잡았다가 낸다.** 분류기는 인도에
+/// 올라섰을 때가 아니라 건너편 연석이 앞에 보일 때 crossed를 낸다. 실제 횡단 42건
+/// 사진에서 crossed 뒤 발이 인도에 오르기까지 중앙 2.0초·90% 2.9초(추정)였다.
+///   | 직전 상태 | 이번 판정                    | crossed 뒤 경과 | 결과                  |
+///   | 위 / hold | crossed                      | —               | hold(경과를 셈)       |
+///   | hold      | none / approach / crossed    | < 3초           | hold, 발밑 해제도 쉼  |
+///   | hold      | none / approach / crossed    | 3초 ~ 10초      | crossed("건넜습니다") |
+///   | hold      | none / approach / crossed    | >= 10초         | 이번 판정 그대로      |
+///   | hold      | 위                           | —               | 취소, 위              |
+/// 3초 ~ 10초인 까닭: 판정이 끊겼다 오래 뒤에 이어지면 늦은 "건넜습니다"를 내지 않는다.
+/// 3초는 추정값이다. 연석 앞에서 멈추거나 느리게 걸으면 3초도 이를 수 있다.
 class CrossingHold {
-  /// 힌트로 본 건넘을 붙잡는 시간(추정값, #232의 crossed 지연과 같은 값).
+  /// T242: crossed를 붙잡는 시간.
   static const Duration crossedDelay = Duration(seconds: 3);
-  DateTime? _crossedAt;
 
   static const Duration holdDuration = Duration(seconds: 10);
 
@@ -93,6 +104,7 @@ class CrossingHold {
   static const String holdLabel = 'hold';
 
   DateTime? _since;
+  DateTime? _crossedAt;
   int _groundStreak = 0;
   bool _releasedByGround = false;
 
@@ -144,6 +156,7 @@ class CrossingHold {
       _crossedAt = null;
       _crossedByHint = false;
     }
+    if (wasOn && detected == 'crossed') _crossedAt ??= now;
     final hint = _crossedBestAt;
     if (gap &&
         _since == null &&

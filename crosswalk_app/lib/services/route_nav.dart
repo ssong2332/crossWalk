@@ -296,6 +296,11 @@ class NavGuide {
   final RouteGeometry geo;
   final _pre = <int>{};
   final _at = <int>{};
+
+  /// T241: 지점 안내를 요청했지만 아직 말하지 못한 안내점 번호. 실제로 말해야 [_at]에
+  /// 들어간다([finishAt]) — 전에는 요청만 하고 버려져도 말한 것으로 쳐서 다시 안 나왔다
+  /// (시뮬 12/23 auto_m1_22 s53.4 "9시 방향으로 도세요" budget, 15초 멈춤).
+  int? asking;
   bool arrived = false;
 
   /// 마지막으로 지점 안내를 한 안내점 번호(방향 확인용).
@@ -305,34 +310,62 @@ class NavGuide {
   /// 이번 위치에서 말할 문장. 횡단 중이면 보류(표시하지 않으므로 다음 위치에서
   /// 남은 거리로 다시 정한다 — 늦은 말을 쌓지 않는다).
   /// [heading]: 지금 몸이 보는 방위(나침반). 있으면 지점 안내를 시계 방향으로.
+  /// [pre]: false면 예고("N미터 앞")는 내지 않는다(T239).
   String? message(double s, AppLanguage lang,
-      {bool onCrosswalk = false, double? heading}) {
-    if (arrived) return null;
+      {bool onCrosswalk = false, double? heading, bool pre = true}) {
+    // T241: 도착도 횡단 중에는 말하지 않는다(말하면서 안내를 끝내 버린다).
+    if (arrived || onCrosswalk) return null;
     if (geo.length - s <= kArriveM) {
       arrived = true;
       return arrivedMessage(lang);
     }
-    if (onCrosswalk) return null;
     for (var i = 0; i < geo.guides.length; i++) {
       final g = geo.guides[i];
       if (turnPhrase(g.turnType, lang) == null) continue;
       final ahead = g.s - s;
       if (ahead < -kPassedM) continue;
       if (_hasAt(g.turnType) && ahead <= kTurnAtM) {
-        if (!_at.add(i)) return null; // 이 점을 지날 때까지 다음 점은 기다린다.
+        // 이 점을 지날 때까지 다음 점은 기다린다.
+        if (asking == i || _at.contains(i)) return null;
         _pre.add(i);
         lastAt = i;
-        final clock = heading == null || g.turnType == 14
-            ? null
-            : clockOf(angleDiff(geo.bearingAhead(g.s, 10), heading));
-        return turnAtMessage(g.turnType, lang, clock: clock);
+        asking = i;
+        return _atText(g, _clock(g, heading), lang);
       }
-      if (ahead <= kTurnPreM && _pre.add(i)) {
+      if (pre && ahead <= kTurnPreM && _pre.add(i)) {
         return turnPreMessage(ahead, g.turnType, lang);
       }
       return null;
     }
     return null;
+  }
+
+  int? _clock(GuidePoint g, double? heading) => heading == null
+      ? null
+      : clockOf(angleDiff(geo.bearingAhead(g.s, 10), heading));
+
+  String _atText(GuidePoint g, int? clock, AppLanguage lang) =>
+      turnAtMessage(g.turnType, lang, clock: g.turnType == 14 ? null : clock);
+
+  /// T241: 기다리던 지점 안내 [i]를 말하기 직전에 지금 위치·방향으로 다시 정한다.
+  /// 이미 지났거나 돌았으면 null. [asked]는 처음 요청한 문장.
+  String? atNow(int i, double s, AppLanguage lang,
+      {double? heading, required String asked}) {
+    final g = geo.guides[i];
+    if (g.s - s < -kPassedM) return null;
+    final clock = _clock(g, heading);
+    if (clock == 12 &&
+        isTurnType(g.turnType) &&
+        asked != turnAtMessage(g.turnType, lang, clock: 12)) {
+      return null;
+    }
+    return _atText(g, clock, lang);
+  }
+
+  /// T241: 지점 안내 [i]가 끝났다. [again]이면 말하지 못했으니 다음에 다시 정한다.
+  void finishAt(int i, {bool again = false}) {
+    if (asking == i) asking = null;
+    if (!again) _at.add(i);
   }
 
   /// T230: 방향 확인의 목표 방위. 지점 안내를 한 점을 아직 지나지 않았으면 그 점 뒤

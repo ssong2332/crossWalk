@@ -1005,7 +1005,9 @@ void main() {
 
     test('crossed 뒤 → 끝 아님(state), 다시 위로 오면 진입 시각을 새로 잡음', () {
       final h = entered();
-      expect(h.apply('front', 'crossed', at(10000)), 'crossed');
+      // T242: crossed는 3초 붙잡았다가 낸다.
+      expect(h.apply('front', 'crossed', at(7000)), CrossingHold.holdLabel);
+      expect(h.apply(CrossingHold.holdLabel, 'crossed', at(10000)), 'crossed');
       expect(h.onSince, isNull);
       final g = DirectionResolver.gateEdgeSide(side,
           state: 'crossed', onSince: h.onSince, now: at(11000));

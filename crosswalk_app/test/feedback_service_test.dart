@@ -2317,6 +2317,157 @@ void main() {
     });
   });
 
+  group('T237 건넌 직후 꺾기 안내를 건넜습니다와 합침', () {
+    const crossed = '횡단보도를 건넜습니다.';
+    const turn = '9시 방향으로 도세요';
+
+    List<Map<String, dynamic>> lines(String ev) => EventLog.instance.earlyLines
+        .map((l) => jsonDecode(l) as Map<String, dynamic>)
+        .where((m) => m['ev'] == ev)
+        .toList();
+
+    test('12/22 시뮬 M1: P0 재생 중 건넜습니다 대기 -> 꺾기 안내는 버리지 않고 합쳐 대기', () async {
+      EventLog.instance.clearForTest();
+      final s = FeedbackService();
+      addTearDown(s.dispose);
+      await s.alert('none', 0.9);
+      s.audioPolicy.markStarted(FeedbackPriority.p0, message: '10시 방향으로 가세요');
+      s.audioPolicy.putPending(FeedbackPriority.p1, crossed, DateTime.now());
+      await s.announceRoute(turn);
+      expect(s.audioPolicy.pendingMessage, '$crossed $turn');
+      expect(lines('say.cancel').single,
+          allOf(containsPair('text', crossed), containsPair('why', 'merged')));
+      expect(lines('say').where((m) => m['why'] == 'slot_full'), isEmpty);
+    });
+
+    test('대기 중인 것이 건넜습니다가 아니면 종전대로(합치지 않음)', () async {
+      EventLog.instance.clearForTest();
+      final s = FeedbackService();
+      addTearDown(s.dispose);
+      await s.alert('none', 0.9);
+      s.audioPolicy.markStarted(FeedbackPriority.p0, message: '10시 방향으로 가세요');
+      s.audioPolicy.putPending(FeedbackPriority.p1, '앞에 횡단보도', DateTime.now());
+      await s.announceRoute(turn);
+      expect(s.audioPolicy.pendingMessage, '앞에 횡단보도');
+      expect(lines('say.cancel'), isEmpty);
+    });
+
+    testWidgets('예산이 가득해도 합친 문장은 버리지 않는다(건넜습니다까지 잃지 않게)',
+        (tester) async {
+      EventLog.instance.clearForTest();
+      final s = FeedbackService();
+      final now = DateTime.now();
+      s.audioPolicy.markStarted(FeedbackPriority.p1);
+      s.audioPolicy.markFinished(FeedbackPriority.p1,
+          now.subtract(const Duration(seconds: 25)),
+          now.subtract(const Duration(seconds: 2)));
+      s.audioPolicy.putPending(FeedbackPriority.p1, crossed, now);
+      await s.announceRoute(turn);
+      final merged = lines('say').singleWhere((m) => m['text'] == '$crossed $turn');
+      expect(merged['why'], isNot('budget'));
+      expect(merged['act'], isNot('drop'));
+      await _disposeIn(tester, s);
+    });
+  });
+
+  group('T241 꺾기 안내 전달', () {
+    const turn = '9시 방향으로 도세요';
+    const channel = MethodChannel('flutter_tts');
+    final spoken = <String>[];
+    var fail = 0;
+
+    void mockTts() {
+      spoken.clear();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (c) async {
+        if (c.method == 'speak') {
+          final a = c.arguments;
+          spoken.add(a is Map ? a['text'] as String : a as String);
+          if (fail > 0) {
+            fail--;
+            throw PlatformException(code: 'tts');
+          }
+        }
+        return 1;
+      });
+      addTearDown(() => TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null));
+    }
+
+    // 60초 창에 25초를 써 예산이 찬 상태(최소 간격은 지남).
+    void fillBudget(FeedbackService s) {
+      final now = DateTime.now();
+      s.audioPolicy.markStarted(FeedbackPriority.p1);
+      s.audioPolicy.markFinished(
+          FeedbackPriority.p1,
+          now.subtract(const Duration(seconds: 27)),
+          now.subtract(const Duration(seconds: 2)));
+    }
+
+    test('예산이 가득해도 말하고, 말한 뒤에만 끝났다고 알린다', () async {
+      mockTts();
+      final s = FeedbackService();
+      addTearDown(s.dispose);
+      fillBudget(s);
+      final done = <bool>[];
+      s.announceTurn(turn, () => turn, ({required again}) => done.add(again));
+      expect(done, isEmpty);
+      await pumpEventQueue();
+      expect(spoken, [turn]);
+      expect(done, [false]);
+    });
+
+    test('대기 중인 건넜습니다를 밀지도 합치지도 않고, 비면 그때 문장을 다시 받는다', () async {
+      mockTts();
+      final s = FeedbackService();
+      addTearDown(s.dispose);
+      s.audioPolicy.putPending(
+          FeedbackPriority.p1, '횡단보도를 건넜습니다.', DateTime.now());
+      s.announceTurn(turn, () => '10시 방향으로 도세요', ({required again}) {});
+      expect(s.audioPolicy.pendingMessage, '횡단보도를 건넜습니다.');
+      s.audioPolicy.clearPending();
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(spoken, ['10시 방향으로 도세요']);
+    });
+
+    test('더는 맞지 않으면(null) 말하지 않는다', () async {
+      mockTts();
+      EventLog.instance.clearForTest();
+      final s = FeedbackService();
+      addTearDown(s.dispose);
+      s.announceTurn(turn, () => null, ({required again}) {});
+      await pumpEventQueue();
+      expect(spoken, isEmpty);
+      expect(EventLog.instance.earlyLines.join(), contains('turn_stale'));
+    });
+
+    test('말하지 못하면 한 번만 더 말하고 끝낸다', () async {
+      mockTts();
+      fail = 5;
+      addTearDown(() => fail = 0);
+      final s = FeedbackService();
+      addTearDown(s.dispose);
+      final done = <bool>[];
+      s.announceTurn(turn, () => turn, ({required again}) => done.add(again));
+      await Future<void>.delayed(const Duration(seconds: 4));
+      expect(spoken, [turn, turn]);
+      expect(done, [false]);
+    });
+
+    test('설정에 들어가면 기다리던 안내를 버리고 다시 정하게 한다', () async {
+      mockTts();
+      final s = FeedbackService();
+      addTearDown(s.dispose);
+      s.audioPolicy.markStarted(FeedbackPriority.p0, message: 'x');
+      final done = <bool>[];
+      s.announceTurn(turn, () => turn, ({required again}) => done.add(again));
+      await s.pauseGuidance();
+      expect(done, [true]);
+      expect(spoken, isEmpty);
+    });
+  });
+
   group('반복 진동 타이머 (T142)', () {
     final t0 = DateTime(2026, 10, 27, 12, 0, 0);
 

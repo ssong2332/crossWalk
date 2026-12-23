@@ -1174,6 +1174,8 @@ class FeedbackService {
     bool afterP0 = false,
     bool atP0Cut = false,
     bool userRequested = false,
+    bool mustSay = false,
+    void Function(String result)? onEnd,
   }) async {
     final now = DateTime.now();
     // T207 ①(사용자 승인 2026-11-25): 사용자가 요청한 낭독(검색 목록)은 예산을 보지도
@@ -1182,9 +1184,11 @@ class FeedbackService {
     final phase = AppStrings.of(_language);
     // T207 ①: 앞에 횡단보도·진입·건넜습니다는 예산 때문에 버리지 않는다(예산에는 누적).
     final budgetExempt = userReq ||
+        mustSay || // T241: 지금 꺾을 방향.
         message == phase.approachAheadMessage ||
         message == phase.enteredCrosswalkMessage ||
-        message == phase.crossedCrosswalkMessage;
+        // T237: '건넜습니다 + 경로 안내' 합친 문장도 '건넜습니다'처럼 예산으로 버리지 않는다.
+        message.startsWith(phase.crossedCrosswalkMessage);
     // T131: 끼워 넣은 진입 안내 재생 중이면 이탈·회복 P0는 끊지 않고 기다린다.
     if (priority == FeedbackPriority.p0 &&
         audioPolicy.holdsP0ForInsert(rank, now)) {
@@ -1321,6 +1325,7 @@ class FeedbackService {
       finishSpeechGeneration(generation);
       audioPolicy.markFinished(priority, start, end,
           current: current, countBudget: !userReq);
+      onEnd?.call(result);
       // T131: 끼워 넣은 진입 안내가 끝나면(끊겼어도) 기다리게 한 P0를 내보낸다.
       // T132 ②: 바로 재생된 진입 안내도 같다.
       if (inserted) _releaseInsertHeld();
@@ -1669,6 +1674,11 @@ class FeedbackService {
       }
     }
 
+    // T239: "건넜습니다"를 먼저 요청한 뒤, 횡단 중 막혔던 경로 안내를 다시 정하게 한다.
+    if (DirectionResolver.isOnCrosswalk(previous) && !onCrosswalk) {
+      onLeftCrosswalk?.call();
+    }
+
     // 이탈에서 회복했을 때의 확인 안내(P0 회복 순위). 처음부터 똑바로 가는
     // 경우는 절대 나가지 않는다. T108 Q1: 바로 말하지 않고 보류한다.
     final recoveryMessage =
@@ -1930,6 +1940,7 @@ class FeedbackService {
     _drainTimer?.cancel();
     _drainTimer = null;
     audioPolicy.clearPending();
+    _dropTurn();
     _insertHoldTimer?.cancel();
     _insertHoldTimer = null;
     _insertHeld = null;
@@ -2390,6 +2401,9 @@ class FeedbackService {
 
   /// T198: 주변 횡단보도 정보를 돌려주는 함수(보행 정보가 켜졌을 때만 설정됨).
   String? Function()? approachInfo;
+
+  /// T239: 상태가 횡단보도 위에서 벗어난 순간 한 번 부른다(hold가 풀린 때 포함).
+  void Function()? onLeftCrosswalk;
   String? _lastWalkInfo;
 
   /// T198: 지금 횡단보도 위인가(마지막 판정이 front·left·right). 경로 턴 안내는
@@ -2413,10 +2427,83 @@ class FeedbackService {
         m == phase.enteredCrosswalkMessage || m == phase.crossedCrosswalkMessage;
     final protectedPhase =
         isPhase(audioPolicy.activeMessage) || isPhase(audioPolicy.pendingMessage);
-    await _speak(message,
+    // T237(사용자 승인 2026-12-22): 건넌 직후 꺾기 안내가 오면 대기 슬롯 한 칸을
+    // '건넜습니다'가 차지해 slot_full로 버려졌다(시뮬 M1 12/22, "9시 방향으로 도세요"
+    // 한 번도 안 나옴). 대기 중인 '건넜습니다'와 합쳐 한 문장으로 말한다.
+    final crossed = phase.crossedCrosswalkMessage;
+    final merge = !userRequested && audioPolicy.pendingMessage == crossed;
+    if (merge) {
+      audioPolicy.clearPending();
+      EventLog.instance.log('say.cancel', {'text': crossed, 'why': 'merged'});
+    }
+    await _speak(merge ? '$crossed $message' : message,
         priority: FeedbackPriority.p1,
         userRequested: userRequested,
         supersedes: supersedes && !protectedPhase);
+  }
+
+  /// T241(사용자 승인 2026-12-23): 지금 꺾을 방향 안내. 무음 예산으로 버리지 않고, 대기
+  /// 슬롯 대신 여기서 차례를 기다린다(슬롯의 '건넜습니다' 등이 먼저). 말하기 직전에
+  /// [text]로 지금 말할 문장을 다시 받고(null이면 버림), 끝까지 말하지 못하면 한 번 더
+  /// 말한다. [done]은 끝났을 때 한 번 — again이면 말하지 못해 나중에 다시 정해야 한다.
+  /// [asked]는 처음 요청한 문장(기록용). 새 안내가 오면 기다리던 안내를 대신한다.
+  void announceTurn(String asked, String? Function() text,
+      void Function({required bool again}) done) {
+    _turn?.done(again: false);
+    _turn = _TurnCue(asked, text, done);
+    _pumpTurn();
+    if (_turn != null) {
+      EventLog.instance.log('say', {
+        'text': asked,
+        'p': FeedbackPriority.p1.index,
+        'act': SpeechAction.queue.name,
+        'why': 'turn_wait',
+      });
+    }
+  }
+
+  static const _turnPoll = Duration(milliseconds: 250);
+  _TurnCue? _turn;
+  Timer? _turnTimer;
+
+  void _pumpTurn() {
+    _turnTimer?.cancel();
+    _turnTimer = null;
+    final cue = _turn;
+    if (cue == null) return;
+    final active = audioPolicy.activePriority;
+    final gapEnd = audioPolicy.nextAllowedAt;
+    if (active == FeedbackPriority.p0 ||
+        active == FeedbackPriority.p1 ||
+        audioPolicy.pendingPriority != null ||
+        (active == null && gapEnd != null && DateTime.now().isBefore(gapEnd))) {
+      _turnTimer = Timer(_turnPoll, _pumpTurn);
+      return;
+    }
+    _turn = null;
+    final text = cue.text();
+    if (text == null) {
+      EventLog.instance
+          .log('say.cancel', {'text': cue.asked, 'why': 'turn_stale'});
+      return;
+    }
+    unawaited(_speak(text, priority: FeedbackPriority.p1, mustSay: true,
+        onEnd: (result) {
+      if (result != 'done' && !cue.retried && _turn == null) {
+        cue.retried = true;
+        _turn = cue;
+        _pumpTurn();
+      } else {
+        cue.done(again: false);
+      }
+    }));
+  }
+
+  void _dropTurn() {
+    _turnTimer?.cancel();
+    _turnTimer = null;
+    _turn?.done(again: true);
+    _turn = null;
   }
 
   /// T231: 말로 검색 — 듣기 전에 재생 중인 음성을 멈춰 마이크가 앱 목소리를 듣지 않게.
@@ -2448,6 +2535,7 @@ class FeedbackService {
     directionTimer.stop();
     _vibModule?.onLinkAnnounce = null;
     _vibModule?.onNotFoundAnnounce = null;
+    _dropTurn();
     await _tts.stop();
     _vibrationTimer?.cancel();
     _drainTimer?.cancel();
@@ -2460,4 +2548,13 @@ class FeedbackService {
     isSpeaking.dispose();
     isVibrating.dispose();
   }
+}
+
+/// T241: 말할 차례를 기다리는 꺾기 안내 하나([FeedbackService.announceTurn]).
+class _TurnCue {
+  final String asked;
+  final String? Function() text;
+  final void Function({required bool again}) done;
+  bool retried = false;
+  _TurnCue(this.asked, this.text, this.done);
 }
