@@ -502,7 +502,7 @@ void main() {
       expect(p.pendingExpiry(ms(10951)), 'max_wait');
     });
 
-    test('P0 없이 기다리면(최소 간격·P1 재생) 전과 같이 처음 요청부터 3초', () {
+    test('재생 중인 것 없이 기다리면(최소 간격) 전과 같이 처음 요청부터 3초', () {
       final p = AudioPolicy();
       p.putPending(FeedbackPriority.p1, entry, t0);
       expect(p.pendingExpiry(ms(3000)), isNull);
@@ -535,6 +535,37 @@ void main() {
       p.markFinished(FeedbackPriority.p0, ms(-500), ms(2000));
       p.reset();
       p.putPending(FeedbackPriority.p1, entry, t0);
+      expect(p.pendingExpiry(ms(3001)), 'ttl');
+    });
+  });
+
+  group('AudioPolicy — T238 P1 뒤에서 기다리는 P1도 앞말이 끝난 때부터', () {
+    const turn = '3시 방향으로 도세요';
+    DateTime ms(int v) => t0.add(Duration(milliseconds: v));
+
+    test('12/22 시뮬 M3 재현: 건넜습니다(2.7초) 뒤 최소 간격 1.5초에 꺼낼 때 아직 유효', () {
+      final p = AudioPolicy();
+      p.markStarted(FeedbackPriority.p1, message: '횡단보도를 건넜습니다.');
+      p.putPending(FeedbackPriority.p1, turn, ms(700));
+      expect(p.pendingExpiry(ms(2700)), isNull, reason: 'P1 재생 중');
+      p.markFinished(FeedbackPriority.p1, t0, ms(2800));
+      // 전: 처음 요청(0.7초)부터 3초 → 3.7초에 만료, 꺼내는 4.3초엔 이미 버림.
+      expect(p.pendingExpiry(ms(4300)), isNull);
+      expect(p.pendingExpiry(ms(5800)), isNull);
+      expect(p.pendingExpiry(ms(5801)), 'ttl');
+    });
+
+    test('P1이 이어져도 8초 상한(max_wait)은 그대로', () {
+      final p = AudioPolicy();
+      p.markStarted(FeedbackPriority.p1);
+      p.putPending(FeedbackPriority.p1, turn, t0);
+      expect(p.pendingExpiry(ms(8001)), 'max_wait');
+    });
+
+    test('끊겨서 끝난 P1(current=false)은 기준이 아니다', () {
+      final p = AudioPolicy();
+      p.putPending(FeedbackPriority.p1, turn, t0);
+      p.markFinished(FeedbackPriority.p1, ms(-500), ms(1000), current: false);
       expect(p.pendingExpiry(ms(3001)), 'ttl');
     });
   });
