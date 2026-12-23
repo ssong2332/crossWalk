@@ -1645,6 +1645,11 @@ class FeedbackService {
       }
     }
 
+    // T239: "건넜습니다"를 먼저 요청한 뒤, 횡단 중 막혔던 경로 안내를 다시 정하게 한다.
+    if (DirectionResolver.isOnCrosswalk(previous) && !onCrosswalk) {
+      onLeftCrosswalk?.call();
+    }
+
     // 이탈에서 회복했을 때의 확인 안내(P0 회복 순위). 처음부터 똑바로 가는
     // 경우는 절대 나가지 않는다. T108 Q1: 바로 말하지 않고 보류한다.
     final recoveryMessage =
@@ -2321,6 +2326,9 @@ class FeedbackService {
 
   /// T198: 주변 횡단보도 정보를 돌려주는 함수(보행 정보가 켜졌을 때만 설정됨).
   String? Function()? approachInfo;
+
+  /// T239: 상태가 횡단보도 위에서 벗어난 순간 한 번 부른다(hold가 풀린 때 포함).
+  void Function()? onLeftCrosswalk;
   String? _lastWalkInfo;
 
   /// T198: 지금 횡단보도 위인가(마지막 판정이 front·left·right). 경로 턴 안내는

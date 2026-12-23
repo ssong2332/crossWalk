@@ -303,8 +303,9 @@ class NavGuide {
   /// 이번 위치에서 말할 문장. 횡단 중이면 보류(표시하지 않으므로 다음 위치에서
   /// 남은 거리로 다시 정한다 — 늦은 말을 쌓지 않는다).
   /// [heading]: 지금 몸이 보는 방위(나침반). 있으면 지점 안내를 시계 방향으로.
+  /// [pre]: false면 예고("N미터 앞")는 내지 않는다(T239).
   String? message(double s, AppLanguage lang,
-      {bool onCrosswalk = false, double? heading}) {
+      {bool onCrosswalk = false, double? heading, bool pre = true}) {
     if (arrived) return null;
     if (geo.length - s <= kArriveM) {
       arrived = true;
@@ -325,7 +326,7 @@ class NavGuide {
             : clockOf(angleDiff(geo.bearingAhead(g.s, 10), heading));
         return turnAtMessage(g.turnType, lang, clock: clock);
       }
-      if (ahead <= kTurnPreM && _pre.add(i)) {
+      if (pre && ahead <= kTurnPreM && _pre.add(i)) {
         return turnPreMessage(ahead, g.turnType, lang);
       }
       return null;
