@@ -92,8 +92,34 @@ void main() {
       expect(n.message(80, ko), '20미터 앞 왼쪽');
     });
 
+    test('T241: 말하지 못한 지점 안내는 다시 정하고, 말한 뒤에는 되풀이하지 않는다', () {
+      final n = NavGuide(RouteGeometry.fromTmap(geo));
+      expect(n.message(90, ko), '왼쪽으로 도세요');
+      expect(n.turnPending(90), isTrue);
+      expect(n.message(91, ko), isNull, reason: '요청 중에는 겹쳐 요청하지 않는다');
+      n.finishAt(n.asking!, again: true);
+      expect(n.message(92, ko), '왼쪽으로 도세요');
+      n.finishAt(n.asking!);
+      expect(n.message(93, ko), isNull);
+      expect(n.turnPending(93), isFalse);
+    });
+
+    test('T241: 말하기 직전 다시 정함 — 방향이 바뀌면 새 방향, 돌았거나 지났으면 null', () {
+      final n = NavGuide(RouteGeometry.fromTmap(geo));
+      final asked = n.message(90, ko, heading: 0)!;
+      final i = n.asking!;
+      expect(asked, '9시 방향으로 도세요');
+      expect(n.atNow(i, 92, ko, heading: 0, asked: asked), asked);
+      expect(n.atNow(i, 92, ko, heading: 330, asked: asked), '10시 방향으로 도세요');
+      expect(n.atNow(i, 92, ko, heading: 270, asked: asked), isNull);
+      expect(n.atNow(i, 106, ko, heading: 0, asked: asked), isNull);
+    });
+
     test('바로 지점 안에서 시작하면 예고 없이 지점 안내', () {
       final n = NavGuide(RouteGeometry.fromTmap(geo));
+      // T241: 도착도 횡단 중에는 말하지 않고, 다 건넌 뒤 다시 정한다.
+      expect(n.message(132, ko, onCrosswalk: true), isNull);
+      expect(n.arrived, isFalse);
       expect(n.message(95, ko), '왼쪽으로 도세요');
       expect(n.message(96, ko), isNull);
     });
@@ -183,6 +209,8 @@ void main() {
       expect(n.targetBearing(10), closeTo(0, 1)); // 북쪽
       expect(n.turnPending(85), isTrue); // 15m 앞 회전, 아직 안 말함
       n.message(90, ko);
+      expect(n.turnPending(90), isTrue); // T241: 요청만 하고 아직 말하지 않음
+      n.finishAt(n.asking!);
       expect(n.turnPending(90), isFalse);
       expect(n.targetBearing(92), closeTo(270, 1)); // 말한 회전 뒤 서쪽
     });
