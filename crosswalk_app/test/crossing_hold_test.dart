@@ -43,11 +43,59 @@ void main() {
     expect(h.apply(hold, 'none', at(29)), hold);
   });
 
-  test('hold 중 crossed가 오면 해제하고 crossed', () {
-    final h = CrossingHold();
-    h.apply('front', 'none', at(0));
-    expect(h.apply(hold, 'crossed', at(4)), 'crossed');
-    expect(h.isHolding, isFalse);
+  group('T242: crossed는 3초 붙잡았다가 낸다', () {
+    test('위 -> crossed: 3초까지 hold, 그 뒤 판정이 none/approach여도 crossed 한 번', () {
+      for (final next in ['crossed', 'none', 'approach']) {
+        final h = CrossingHold();
+        expect(h.apply('left', 'crossed', at(0)), hold);
+        expect(h.apply(hold, next, at(2)), hold);
+        expect(h.apply(hold, next, at(3)), 'crossed', reason: next);
+        expect(h.isHolding, isFalse);
+        expect(h.apply('crossed', next, at(4)), next);
+      }
+    });
+
+    test('hold 중 crossed도 crossed부터 3초(10초 만료보다 앞선다)', () {
+      final h = CrossingHold();
+      h.apply('front', 'none', at(0));
+      expect(h.apply(hold, 'crossed', at(9)), hold);
+      expect(h.apply(hold, 'none', at(11)), hold);
+      expect(h.apply(hold, 'none', at(12)), 'crossed');
+    });
+
+    test('그사이 위가 보이면 취소하고, 다시 crossed면 새로 3초', () {
+      final h = CrossingHold();
+      h.apply('front', 'crossed', at(0));
+      expect(h.apply(hold, 'front', at(2)), 'front');
+      expect(h.apply('front', 'none', at(4)), hold);
+      expect(h.apply(hold, 'crossed', at(5)), hold);
+      expect(h.apply(hold, 'none', at(7)), hold);
+      expect(h.apply(hold, 'none', at(8)), 'crossed');
+    });
+
+    test('붙잡는 동안 발밑이 인도여도 일찍 풀지 않는다', () {
+      final h = CrossingHold();
+      h.apply('front', 'crossed', at(0));
+      h.noteGround(1.0);
+      h.noteGround(1.0);
+      expect(h.apply(hold, 'none', at(1)), hold);
+      expect(h.releasedByGround, isFalse);
+      expect(h.apply(hold, 'none', at(3)), 'crossed');
+      expect(h.releasedByGround, isFalse);
+    });
+
+    test('10초 넘게 판정이 없다가 이어지거나 설정에서 돌아오면 늦은 crossed를 내지 않는다', () {
+      final h = CrossingHold();
+      h.apply('front', 'crossed', at(0));
+      expect(h.apply(hold, 'none', at(10)), 'none');
+      h.apply('front', 'crossed', at(20));
+      expect(h.apply('', 'none', at(24)), 'none');
+      expect(h.apply('none', 'none', at(25)), 'none');
+    });
+
+    test('위가 아닌 곳에서 온 crossed는 그대로', () {
+      expect(CrossingHold().apply('none', 'crossed', t0), 'crossed');
+    });
   });
 
   test('위가 아닌 곳(none/approach/crossed)에서 온 none/approach는 붙잡지 않는다', () {
@@ -58,10 +106,9 @@ void main() {
     }
   });
 
-  test('위 -> 위, 위 -> crossed는 그대로', () {
+  test('위 -> 위는 그대로', () {
     final h = CrossingHold();
     expect(h.apply('front', 'left', t0), 'left');
-    expect(h.apply('left', 'crossed', t0), 'crossed');
     expect(h.isHolding, isFalse);
   });
 
