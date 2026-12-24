@@ -22,6 +22,7 @@ import 'package:crosswalk_app/services/event_log.dart';
 import 'package:crosswalk_app/services/feedback_service.dart';
 import 'package:crosswalk_app/services/stillness_detector.dart';
 import 'package:crosswalk_app/services/surface_guide.dart';
+import 'package:crosswalk_app/services/vehicle_approach.dart';
 
 /// T142: 가짜 시계·타이머. [advanceTo]는 예정 시각 순서대로 타이머를 부른다.
 class _FakeSched {
@@ -4058,6 +4059,30 @@ void main() {
       expect(s.audioPolicy.pendingMessage, ko.approachAheadMessage);
       expect(logged('say').where((m) => m['why'] == 'after_p0'), isEmpty);
       await tester.pump(const Duration(seconds: 5));
+      await _disposeIn(tester, s);
+    });
+
+    // T247: 12/24 18:08:19 '건넜습니다'가 0.05초 만에 차량 경고에 끊겨 다시 나오지 않았다.
+    testWidgets('T247: 차량 경고에 끊긴 건넘 안내는 경고가 끝나면 다시 말한다',
+        (tester) async {
+      EventLog.instance.clearForTest();
+      final fake = install();
+      final s = FeedbackService();
+      final crossed = ko.crossedCrosswalkMessage;
+      s.audioPolicy.putPending(FeedbackPriority.p1, crossed, DateTime.now());
+      await s.alert('left', 0.9, angleDegrees: mild);
+      await tester.pump(const Duration(milliseconds: 1250)); // P0 끝 1100 + stop 100
+      expect(fake.speaking, crossed);
+      unawaited(s.vehicleAlert(VehicleKind.car, 11));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(fake.speaking, vehicleMessage(VehicleKind.car, 11, AppLanguage.ko),
+          reason: '차량 경고는 바로 나간다');
+      expect(s.audioPolicy.pendingMessage, crossed);
+      expect(logged('say').last, containsPair('why', 'cut_danger'));
+      await tester.pump(const Duration(milliseconds: 1150)); // 경고 끝 + stop 100
+      expect(fake.speaking, crossed);
+      await tester.pump(const Duration(seconds: 5));
+      expect(fake.played.where((t) => t == crossed), hasLength(2));
       await _disposeIn(tester, s);
     });
 
