@@ -138,6 +138,10 @@ class SimFrameServer {
   final _frames = StreamController<CameraImage>.broadcast();
   Stream<CameraImage> get frames => _frames.stream;
 
+  // 12/21: 미리보기용 원본 프레임(SimPreview). 듣는 이가 없으면 안 만든다.
+  final _raw = StreamController<SimFrame>.broadcast();
+  Stream<SimFrame> get rawFrames => _raw.stream;
+
   Socket? _socket;
   bool _closed = false;
   Timer? _retry;
@@ -167,6 +171,7 @@ class SimFrameServer {
             for (final f in parser.add(chunk)) {
               // 듣는 이가 없으면(카메라 화면 전·일시정지) 버린다 — 최신 프레임만 의미가 있다.
               if (_frames.hasListener) _frames.add(f.toCameraImage());
+              if (_raw.hasListener) _raw.add(f);
             }
           } on FormatException {
             s.destroy();
@@ -203,5 +208,6 @@ class SimFrameServer {
     _socket?.destroy();
     _socket = null;
     await _frames.close();
+    await _raw.close();
   }
 }
