@@ -24,6 +24,7 @@ import '../services/vib_module_ble.dart';
 import '../services/surface_estimator.dart';
 import '../services/surface_guide.dart';
 import '../services/direction_resolver.dart';
+import '../services/entry_angle_wait.dart';
 import '../services/feedback_service.dart';
 import '../services/angle_estimator.dart';
 import '../services/position_estimator.dart';
@@ -852,8 +853,12 @@ class _CameraScreenState extends State<CameraScreen>
       final shiftPos =
           DirectionResolver.shiftPosition(_smoothedPosition, edge.off);
       // T164 2단계: 복귀 효과음 뒤 8초 창이면 front → 이탈 진입은 |평활각| >= 20만.
+      // T243: 진입 직후 각도가 아직 없으면 분류기 좌우 대신 front(각도 모델이 꺼졌으면 그대로).
+      final entryLabel = _entryAngleWait.apply(
+          previousLabel, gate.label, DateTime.now(),
+          hasAngle: _arrowStripeAngle != null || !_angleEstimator.isReady);
       final resolvedRaw = DirectionResolver.resolve(
-          gate.label, _arrowStripeAngle,
+          entryLabel, _arrowStripeAngle,
           edgeSide: edge.side,
           position: shiftPos,
           previous: previousLabel,
@@ -1747,6 +1752,7 @@ class _CameraScreenState extends State<CameraScreen>
 
   // T103: X형 교차 횡단보도처럼 줄무늬 없는 구간에서 "횡단 중"을 유지한다.
   final CrossingHold _crossingHold = CrossingHold();
+  final EntryAngleWait _entryAngleWait = EntryAngleWait();
 
   /// 화살표·강도 판정에 실제로 쓰는 각도. T146: 보정각 c(각도 + 끝 보정 0~±20).
   double? get _effectiveAngle => DirectionResolver.correctedAngle(
