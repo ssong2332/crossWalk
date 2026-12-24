@@ -976,6 +976,25 @@ void main() {
     expect([for (var i = 1; i < urgent.length; i += 2) urgent[i]], [450, 450, 450]);
   });
 
+  // T236(Astra R4): 12/14 긴급 진동 58번 중 26번이 다른 진동에 덮였다.
+  test('T236: 긴급 진동이 끝날 때까지 다른 진동은 건너뛴다(vib.skip why=urgent)', () {
+    EventLog.instance.clearForTest();
+    final t0 = DateTime(2026, 12, 17, 12);
+    final s = FeedbackService();
+    expect(s.skipForUrgent('left', t0), isFalse, reason: '긴급 진동 전');
+    s.noteUrgentVibration(t0, 1550);
+    expect(s.skipForUrgent('left', t0.add(const Duration(milliseconds: 1549))),
+        isTrue);
+    expect(s.skipForUrgent('left', t0.add(const Duration(milliseconds: 1550))),
+        isFalse);
+    final skips = EventLog.instance.earlyLines
+        .map((l) => jsonDecode(l) as Map<String, dynamic>)
+        .where((m) => m['ev'] == 'vib.skip')
+        .toList();
+    expect(skips.single, containsPair('why', 'urgent'));
+    expect(urgencyPattern(Urgency.urgent).fold<int>(0, (a, b) => a + b), 1550);
+  });
+
   // T106: 진동 기록 — 앱이 요청한 패턴을 그대로 남긴다.
   group('FeedbackService — 진동 기록 (T106)', () {
     test('패턴 지원 기기: 요청한 패턴 그대로', () {
@@ -1260,6 +1279,23 @@ void main() {
           FeedbackService().decideHeldRecovery('front', t0, t0.add(ms(2800)),
               deviationPlaying: true, edge: true),
           HeldRecoveryVerdict.expire);
+    });
+
+    // T236(Astra R2): 12/14 기록 줄 9089~9104 — 끝이 풀린 뒤 보류한 끝 안내가 재생됨.
+    test('T236: 끝 안내(edge)는 이번 프레임이 끝이 아니면 취소한다', () {
+      expect(
+          FeedbackService().decideHeldRecovery('front', t0, t0.add(ms(750)),
+              deviationPlaying: false, edge: true, atEdgeNow: false),
+          HeldRecoveryVerdict.cancel);
+      expect(
+          FeedbackService().decideHeldRecovery('front', t0, t0.add(ms(750)),
+              deviationPlaying: false, edge: true, atEdgeNow: true),
+          HeldRecoveryVerdict.speak);
+      // 일반 회복 안내는 끝 여부와 상관없다.
+      expect(
+          FeedbackService().decideHeldRecovery('front', t0, t0.add(ms(1000)),
+              deviationPlaying: false, atEdgeNow: false),
+          HeldRecoveryVerdict.speak);
     });
 
     test('이탈 경고가 재생 중이면 끊지 않고 기다린다', () {
@@ -2219,8 +2255,13 @@ void main() {
               containsPair('why', 'stale_crossed')));
       expect(s.audioPolicy.pendingMessage, approach);
       // approach -> front (17:54:53.51): 진입이 앞에 횡단보도를 대신한다(T157 B).
+      // T245: 진입은 최소 간격을 기다리지 않고 바로 말한다.
       await s.alert('front', 0.9, angleDegrees: 0);
-      expect(s.audioPolicy.pendingMessage, entry);
+      expect(s.audioPolicy.pendingMessage, isNull);
+      expect(
+          lines('say').last,
+          allOf(containsPair('text', entry), containsPair('act', 'speakNow'),
+              containsPair('why', 'after_p0')));
       expect(lines('say').where((m) => m['why'] == 'slot_full'), isEmpty);
 
       await waitDrain();
@@ -3545,10 +3586,51 @@ void main() {
     }
 
     /// 진입 직전 상태(approach)를 안내 없이 만든다: front -> approach는 침묵.
+    /// T236: 이 묶음은 진입(P1)과 이탈(P0)이 따로 경쟁하는 종전 규칙(T121·T130~T132)을
+    /// 시험한다 — 결합 문장은 끈다(결합은 'T236 진입+이탈 결합 문장' 묶음).
     Future<void> toApproach(FeedbackService s) async {
+      s.combineEntryDirection = false;
       await s.alert('front', 0.9);
       await s.alert('approach', 0.9);
     }
+
+    // T236(Astra R9, 사용자 시험 승인 2026-12-17): 진입 + 보통 이탈은 한 문장.
+    testWidgets('T236: 진입 + 보통 이탈은 "진입. 2시 방향으로 가세요." 한 번', (tester) async {
+      EventLog.instance.clearForTest();
+      final fake = install();
+      final s = FeedbackService();
+      expect(s.combineEntryDirection, isTrue, reason: '시험 기간 기본 켬');
+      await s.alert('front', 0.9);
+      await s.alert('approach', 0.9);
+      await s.alert('left', 0.9, angleDegrees: mild);
+      await tester.pump(const Duration(milliseconds: 150));
+      final combined = ko.enteredWithDirection(leftMild);
+      expect(combined, '진입. $leftMild');
+      expect(fake.speaking, combined);
+      expect(logged('say.combine'), hasLength(1));
+      expect(
+          logged('say').where((m) => m['text'] == ko.enteredCrosswalkMessage),
+          isEmpty,
+          reason: '진입 안내를 따로 내지 않는다');
+      expect(s.audioPolicy.pendingMessage, isNull);
+      await tester.pump(const Duration(seconds: 5));
+      expect(fake.played, [combined]);
+      await _disposeIn(tester, s);
+    });
+
+    test('T236: 강한 이탈·가장자리·진입 아님은 합치지 않는다', () {
+      final s = FeedbackService();
+      expect(s.combinedEntryMessage(ko.enteredCrosswalkMessage, leftSevere),
+          isNull);
+      expect(
+          s.combinedEntryMessage(ko.enteredCrosswalkMessage, ko.leftEdgeMessage),
+          isNull);
+      expect(s.combinedEntryMessage(ko.crossedCrosswalkMessage, leftMild),
+          isNull);
+      expect(s.combinedEntryMessage(ko.enteredCrosswalkMessage, null), isNull);
+      expect(s.combinedEntryMessage(ko.enteredCrosswalkMessage, rightMild),
+          '진입. $rightMild');
+    });
 
     testWidgets('① 진입과 이탈이 같은 프레임에 나면 이탈 경고가 재생된다', (tester) async {
       EventLog.instance.clearForTest();
@@ -3962,7 +4044,49 @@ void main() {
       await _disposeIn(tester, s);
     });
 
-    testWidgets('T131: 진입 안내가 아닌 대기 P1은 끼워 넣지 않는다(1.5초 간격 그대로)',
+    testWidgets('T131: 진입·건넘 안내가 아닌 대기 P1은 끼워 넣지 않는다(1.5초 간격 그대로)',
+        (tester) async {
+      EventLog.instance.clearForTest();
+      final fake = install();
+      final s = FeedbackService();
+      s.audioPolicy.putPending(
+          FeedbackPriority.p1, ko.approachAheadMessage, DateTime.now());
+      await s.alert('left', 0.9, angleDegrees: mild);
+      await tester.pump(const Duration(milliseconds: 1300));
+      expect(fake.speaking, isNull, reason: 'P0 끝 1100 뒤 간격 대기');
+      // (간격 1.5초는 실제 시계로 재므로 가짜 시간으로는 꺼내는 순간까지 볼 수 없다.)
+      expect(s.audioPolicy.pendingMessage, ko.approachAheadMessage);
+      expect(logged('say').where((m) => m['why'] == 'after_p0'), isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+      await _disposeIn(tester, s);
+    });
+
+    // T245: 12/24 12:59:40 차량 경고가 끝난 지 1.4초에 진입 -> 0.2초 뒤 방향 안내가 앞질렀다.
+    testWidgets('T245: 차량 경고가 막 끝났어도 진입 안내가 방향 안내보다 먼저 나온다',
+        (tester) async {
+      EventLog.instance.clearForTest();
+      final fake = install();
+      final s = FeedbackService();
+      await s.alert('front', 0.9);
+      await s.alert('approach', 0.9);
+      final now = DateTime.now();
+      s.audioPolicy.markStarted(FeedbackPriority.p0,
+          rank: P0Rank.danger, message: '차가 다가옵니다, 1시 방향');
+      s.audioPolicy.markFinished(FeedbackPriority.p0,
+          now.subtract(const Duration(seconds: 3)), now);
+      await s.alert('front', 0.9); // 진입, 각도 아직 없음(T243)
+      await tester.pump(const Duration(milliseconds: 200));
+      await s.alert('left', 0.9, angleDegrees: mild); // 각도가 나와 방향이 정해짐
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(fake.speaking, ko.enteredCrosswalkMessage);
+      expect(logged('say.defer').single, containsPair('text', leftMild));
+      await tester.pump(const Duration(seconds: 5));
+      expect(fake.played, [ko.enteredCrosswalkMessage, leftMild]);
+      await _disposeIn(tester, s);
+    });
+
+    // T235: 12/14 17:07:36 '건넜습니다'가 차량 안내 뒤 간격을 기다리다 7.8초 늦었다.
+    testWidgets('T235: 대기 중인 건넘 안내는 P0가 끝나면 간격 없이 바로 끼워 넣는다',
         (tester) async {
       EventLog.instance.clearForTest();
       final fake = install();
@@ -3970,11 +4094,18 @@ void main() {
       s.audioPolicy.putPending(
           FeedbackPriority.p1, ko.crossedCrosswalkMessage, DateTime.now());
       await s.alert('left', 0.9, angleDegrees: mild);
-      await tester.pump(const Duration(milliseconds: 1300));
-      expect(fake.speaking, isNull, reason: 'P0 끝 1100 뒤 간격 대기');
-      // (간격 1.5초는 실제 시계로 재므로 가짜 시간으로는 꺼내는 순간까지 볼 수 없다.)
-      expect(s.audioPolicy.pendingMessage, ko.crossedCrosswalkMessage);
-      expect(logged('say').where((m) => m['why'] == 'after_p0'), isEmpty);
+      await tester.pump(const Duration(milliseconds: 1250)); // P0 끝 1100 + stop 100
+      expect(fake.speaking, ko.crossedCrosswalkMessage,
+          reason: '1.5초 간격을 기다리지 않는다');
+      final says = logged('say')
+          .where((m) => m['text'] == ko.crossedCrosswalkMessage)
+          .toList();
+      expect(says.single['why'], 'after_p0');
+      // 끼운 건넘 안내 재생 중의 이탈 경고는 끊지 않고 기다린다(T131과 같은 보호).
+      await s.alert('right', 0.9, angleDegrees: mild);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(fake.speaking, ko.crossedCrosswalkMessage, reason: '끊지 않는다');
+      expect(logged('say.defer').single, containsPair('why', 'insert'));
       await tester.pump(const Duration(seconds: 5));
       await _disposeIn(tester, s);
     });
@@ -4377,6 +4508,28 @@ void main() {
         .map((l) => jsonDecode(l) as Map<String, dynamic>)
         .where((m) => m['ev'] == 'say')
         .toList();
+
+    // T236(Astra R3): 목적지 낭독(supersedes)이 진입·건넘을 끊거나 대기 슬롯에서 밀어내지 않는다.
+    test('T236: 목적지 낭독은 재생 중·대기 중인 진입·건넘 안내를 끊지 않는다', () async {
+      EventLog.instance.clearForTest();
+      final ko = AppStrings.of(AppLanguage.ko);
+      final s = FeedbackService();
+      s.audioPolicy.markStarted(FeedbackPriority.p1,
+          message: ko.enteredCrosswalkMessage);
+      await s.announceRoute('2번 시청 300미터',
+          userRequested: true, supersedes: true);
+      final say = says().where((m) => m['text'] == '2번 시청 300미터').single;
+      expect(say['act'], 'queue', reason: '진입 안내 재생 중이면 기다린다');
+      expect(s.audioPolicy.activeMessage, ko.enteredCrosswalkMessage);
+
+      final s2 = FeedbackService();
+      s2.audioPolicy.markStarted(FeedbackPriority.p0);
+      s2.audioPolicy.putPending(
+          FeedbackPriority.p1, ko.crossedCrosswalkMessage, DateTime.now());
+      await s2.announceRoute('3번 역 100미터', userRequested: true, supersedes: true);
+      expect(s2.audioPolicy.pendingMessage, ko.crossedCrosswalkMessage,
+          reason: '대기 중인 건넘 안내를 밀어내지 않는다');
+    });
 
     testWidgets('예산이 가득해도 앞에 횡단보도·진입·건넜습니다·검색 목록은 말한다',
         (tester) async {

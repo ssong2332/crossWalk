@@ -49,6 +49,18 @@ import 'direction_resolver.dart';
 /// 시각까지. 그 사이 위 ↔ hold 오감은 이어진 것으로 본다. 10초 만료 해제는 바꾸지
 /// 않는다. 6초는 추정값 — 기록 적용 결과는 `docs/Tasks.md` T140.
 ///
+/// T235(사용자 요청 2026-12-17 "찾은 문제도 앱에서 해결"): **끝 장면 직후의 hold는 건넘.**
+/// 12/14 기록에서 끝 안내 없이 끝난 7곳 중 4곳은 분류기가 끝 장면을 봤다(crossed 원값
+/// 0.88~0.99, 5장 평균 1등) — 그러나 평균이 0.46~0.52라 crossed 기준 0.55에 못 닿은 채
+/// none(기준 0.40)이 먼저 와서 hold로 갔다(`train/field_1214/report.md` 1번).
+///   | 위 -> none/approach(hold가 시작될 순간) | 결과            |
+///   | 직전 [crossedHintWindow] 안에 평균 1등이 crossed | hold 3초 뒤 crossed(건넘) |
+///   | 그 밖                                   | 위 표대로 hold  |
+/// 기록 재적용(`train/field_1214/replay_crossed.md`): 12/14 4/7 살림·횡단 중간 hold
+/// 4곳 중 오발동 0, 시뮬 4/6 살림·오발동 0. 1.0~3.0초 모두 같은 결과라 1.5초로 정함.
+/// 2026-12-23(사용자 승인): 이 경로도 [crossedDelay]만큼 붙잡은 뒤 낸다(시뮬 M1에서 차도
+/// 끝 3.5m 전에 바로 crossed). 그사이 위가 보이면 취소, [holdDuration]을 넘기면 안 낸다.
+///
 /// T242(2026-12-23, 사용자 승인): **crossed를 3초 붙잡았다가 낸다.** 분류기는 인도에
 /// 올라섰을 때가 아니라 건너편 연석이 앞에 보일 때 crossed를 낸다. 실제 횡단 42건
 /// 사진에서 crossed 뒤 발이 인도에 오르기까지 중앙 2.0초·90% 2.9초(추정)였다.
@@ -65,6 +77,19 @@ class CrossingHold {
   static const Duration crossedDelay = Duration(seconds: 3);
 
   static const Duration holdDuration = Duration(seconds: 10);
+
+  /// T235: hold 시작 순간 이 시간 안에 평균 1등이 crossed였으면 건넘으로 본다.
+  static const Duration crossedHintWindow = Duration(milliseconds: 1500);
+
+  DateTime? _crossedBestAt;
+  bool _endedByCrossedHint = false;
+  bool _crossedByHint = false;
+
+  /// T235: 분류기가 돈 프레임마다 평균 1등이 crossed였으면(기준 미달 포함) 부른다.
+  void noteCrossedBest(DateTime now) => _crossedBestAt = now;
+
+  /// T235: 바로 직전 [apply]가 끝 장면 힌트로 시작한 기다림 끝에 crossed를 냈는가.
+  bool get endedByCrossedHint => _endedByCrossedHint;
 
   /// T118: 인도+점자블록 비율 기준(추정값, 실기기 뒤 조정).
   static const double groundReleaseRatio = 0.5;
@@ -123,11 +148,25 @@ class CrossingHold {
     _releasedByGround = false;
     _releasedHoldStartedAt = null;
     _releasedOnDuration = null;
+    _endedByCrossedHint = false;
     final gap = detected == 'none' || detected == 'approach';
     final wasOn = DirectionResolver.isOnCrosswalk(current) ||
         (current == holdLabel && _since != null);
-    if (!wasOn || DirectionResolver.isOnCrosswalk(detected)) _crossedAt = null;
+    if (!wasOn || DirectionResolver.isOnCrosswalk(detected)) {
+      _crossedAt = null;
+      _crossedByHint = false;
+    }
     if (wasOn && detected == 'crossed') _crossedAt ??= now;
+    final hint = _crossedBestAt;
+    if (gap &&
+        _since == null &&
+        DirectionResolver.isOnCrosswalk(current) &&
+        hint != null &&
+        now.difference(hint) <= crossedHintWindow) {
+      _crossedAt = now;
+      _crossedByHint = true;
+      _crossedBestAt = null;
+    }
     final crossedAt = _crossedAt;
     if (crossedAt != null) {
       final waited = now.difference(crossedAt);
@@ -136,7 +175,11 @@ class CrossingHold {
         return holdLabel;
       }
       _crossedAt = null;
-      if (waited < holdDuration) detected = 'crossed';
+      if (waited < holdDuration) {
+        detected = 'crossed';
+        _endedByCrossedHint = _crossedByHint;
+      }
+      _crossedByHint = false;
     } else if (gap && wasOn) {
       _since ??= now;
       if (_groundStreak >= groundReleaseFrames) {

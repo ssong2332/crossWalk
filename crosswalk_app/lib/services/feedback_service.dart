@@ -1052,6 +1052,9 @@ class FeedbackService {
   /// | front      | >= [recoveryHold]                 | 예                | wait   |
   /// | front      | >= [recoveryHold]                 | 아니오            | speak  |
   /// [edge](끝 '이미 틀었음')면 [recoveryHold] 대신 [edgeTurnedHold](T194 B).
+  /// T236(Astra 판정 R2): [edge]인데 이번 프레임이 끝이 아니면([atEdgeNow] false) cancel —
+  /// 12/14 17:16:46.8 보류한 "왼쪽 끝입니다"가 0.75초 뒤 끝이 풀린(edge=false) 상태에서
+  /// 그대로 재생됐다(기록 줄 9089~9104).
   @visibleForTesting
   HeldRecoveryVerdict decideHeldRecovery(
     String detectedClass,
@@ -1059,8 +1062,10 @@ class FeedbackService {
     DateTime now, {
     required bool deviationPlaying,
     bool edge = false,
+    bool atEdgeNow = true,
   }) {
     if (detectedClass != 'front') return HeldRecoveryVerdict.cancel;
+    if (edge && !atEdgeNow) return HeldRecoveryVerdict.cancel;
     final held = now.difference(heldAt);
     final hold = edge ? edgeTurnedHold : recoveryHold;
     if (held > hold + recoveryMaxWait) return HeldRecoveryVerdict.expire;
@@ -1198,11 +1203,17 @@ class FeedbackService {
     }
     // T108: 대기 슬롯에서 다시 꺼낸 요청은 처음 요청 시각을 그대로 쓴다(TTL 기준).
     final firstAt = requestedAt ?? now;
+    // T245: 진입 안내는 직전 발화 뒤 최소 간격을 기다리지 않는다 — 기다리는 사이 간격을
+    // 안 보는 방향 안내(P0)가 앞질렀다(12/24 12:59:40 차량 경고 뒤 "2시 방향" -> "진입").
+    final gapEnd = audioPolicy.nextAllowedAt;
+    final entryInGap = message == phase.enteredCrosswalkMessage &&
+        gapEnd != null &&
+        now.isBefore(gapEnd);
     var action = audioPolicy.decide(priority, now,
         rank: rank,
         message: message,
         supersedes: supersedes,
-        afterP0: afterP0,
+        afterP0: afterP0 || entryInGap,
         atP0Cut: atP0Cut,
         budgetExempt: budgetExempt);
     var why = audioPolicy.lastReason;
@@ -1255,8 +1266,10 @@ class FeedbackService {
     final start = DateTime.now();
     // T132 ②: 바로 재생된(why=ok) 진입 안내도 끼운 진입 안내와 같은 보호를 받는다
     // (10/25 저녁 기록: 바로 재생된 진입 2건이 0.97·1.26초 만에 interrupt_p1로 잘림).
+    // T235: '건넜습니다'도 같은 보호(뒤따르는 이탈·회복 P0는 기다림, 차도·차량은 끊음).
     final inserted = priority == FeedbackPriority.p1 &&
-        message == AppStrings.of(_language).enteredCrosswalkMessage;
+        (message == phase.enteredCrosswalkMessage ||
+            message == phase.crossedCrosswalkMessage);
     audioPolicy.markStarted(priority,
         rank: rank, message: message, insertedAt: inserted ? start : null);
     var result = 'done';
@@ -1324,9 +1337,12 @@ class FeedbackService {
       if (inserted) _releaseInsertHeld();
       if (current) {
         // T131: P0가 끝났는데 진입 안내가 대기 중이면 최소 간격 없이 바로 끼워 넣는다.
+        // T235: 대기 중인 '건넜습니다'도 같다 — 12/14 17:07:36 crossed가 차량 안내 뒤에서
+        // 최소 간격을 기다리다 다음 차량 안내에 밀려 7.8초 늦었다.
+        final pending = audioPolicy.pendingMessage;
         if (priority == FeedbackPriority.p0 &&
-            audioPolicy.pendingMessage ==
-                AppStrings.of(_language).enteredCrosswalkMessage) {
+            (pending == phase.enteredCrosswalkMessage ||
+                pending == phase.crossedCrosswalkMessage)) {
           _drainTimer?.cancel();
           _drainPending(afterP0: true);
         } else {
@@ -1578,15 +1594,26 @@ class FeedbackService {
     final message = decideMessage(
         detectedClass, levelAngleDegrees ?? angleDegrees, now,
         atEdge: atEdge);
-    if (message != null) {
+    // 구간 전이 안내(P1) — "횡단보도에 진입했습니다" / "횡단보도를 건넜습니다".
+    // 반복 경고가 아니라 1회성 사실이므로 이탈 경고보다 낮은 우선순위다.
+    // (이탈 경고를 말하기 전에 판정만 먼저 한다 — 소리 상태에 기대지 않는다.)
+    final phaseMessage = decidePhaseMessage(previous, detectedClass, now);
+    // T236(Astra 판정 R9, 사용자 "결합 문장을 시험해보자" 2026-12-17): 진입과 **보통**
+    // 이탈이 같은 프레임이면 "진입. 2시 방향으로 가세요." 한 문장(P0 이탈 순위)으로 말한다.
+    // 12/14: 진입 13번 중 10번이 방향 지시 뒤 1.2~2.4초에, 2번은 3초 상한으로 버려짐.
+    // 강한 이탈·가장자리·빠른 상승은 합치지 않는다(교정 먼저, 진입은 종전 대기 규칙).
+    final combined = combineEntryDirection
+        ? combinedEntryMessage(phaseMessage, message)
+        : null;
+    if (combined != null) {
+      EventLog.instance.log('say.combine', {'entry': phaseMessage, 'dir': message});
+      unawaited(_speak(combined, priority: FeedbackPriority.p0));
+    } else if (message != null) {
       unawaited(_speak(message,
           priority: FeedbackPriority.p0,
           rate: _lastDecisionRapid ? rapidRate(_speechRate) : null));
     }
 
-    // 구간 전이 안내(P1) — "횡단보도에 진입했습니다" / "횡단보도를 건넜습니다".
-    // 반복 경고가 아니라 1회성 사실이므로 이탈 경고보다 낮은 우선순위다.
-    final phaseMessage = decidePhaseMessage(previous, detectedClass, now);
     if (phaseMessage != null) {
       // T108 Q3: "앞에 횡단보도"는 재생 중이거나 대기 중인
       // "멈춤 블록입니다"를 대체한다(같은 연석에서 같은 뜻 — 멈춰서 확인).
@@ -1637,8 +1664,11 @@ class FeedbackService {
         EventLog.instance
             .log('say.cancel', {'text': _lastWalkInfo!, 'why': 'entry'});
       }
-      unawaited(_speak(phaseMessage,
-          priority: FeedbackPriority.p1, supersedes: supersedes));
+      // T236: 결합 문장으로 이미 말했으면 진입 안내를 따로 내지 않는다.
+      if (combined == null) {
+        unawaited(_speak(phaseMessage,
+            priority: FeedbackPriority.p1, supersedes: supersedes));
+      }
       // T198: "앞에 횡단보도" 뒤에 주변 신호등·음향신호기 정보를 P1로 잇는다
       // (재생 중인 P1 뒤에서 기다림). 정보가 없으면 아무것도 하지 않는다.
       if (phaseMessage == strings.approachAheadMessage) {
@@ -1679,7 +1709,9 @@ class FeedbackService {
     if (held != null && heldAt != null) {
       final verdict =
           decideHeldRecovery(detectedClass, heldAt, now,
-              deviationPlaying: deviationPlaying, edge: _heldRecoveryIsEdge);
+              deviationPlaying: deviationPlaying,
+              edge: _heldRecoveryIsEdge,
+              atEdgeNow: atEdge);
       switch (verdict) {
         case HeldRecoveryVerdict.wait:
           break;
@@ -1931,7 +1963,43 @@ class FeedbackService {
   }
 
   /// 진동을 내고 `vib` 줄을 남긴다. [src]는 T142 타이머로 울린 것만 'timer'.
+  /// T236 R9: 진입+보통 이탈을 한 문장으로 합칠지(시험 중, 기본 켬). 끄면 종전 T121 순서
+  /// (이탈 경고 먼저, 진입은 대기).
+  bool combineEntryDirection = true;
+
+  /// T236 R9: [phase]가 진입이고 [direction]이 보통 이탈 문장일 때만 결합 문장, 아니면 null.
+  @visibleForTesting
+  String? combinedEntryMessage(String? phase, String? direction) {
+    final s = AppStrings.of(_language);
+    if (phase != s.enteredCrosswalkMessage || direction == null) return null;
+    if (direction != s.leftDeviationMessageMild &&
+        direction != s.rightDeviationMessageMild) {
+      return null;
+    }
+    return s.enteredWithDirection(direction);
+  }
+
+  /// T236(Astra 판정 R4): 긴급 진동(차량·차도, 1,550ms)이 끝나는 시각.
+  /// 12/14 기록: 긴급 진동 58번 중 26번이 패턴이 끝나기 전 다른 진동(방향 29·차량 18·
+  /// 기타 3번)으로 덮였다 — 안드로이드는 새 진동이 진행 중인 패턴을 바꾼다.
+  DateTime? _urgentUntil;
+
+  /// T236 R4: 긴급 진동을 [now]부터 [totalMs] 동안 낸다고 적는다.
+  @visibleForTesting
+  void noteUrgentVibration(DateTime now, int totalMs) =>
+      _urgentUntil = now.add(Duration(milliseconds: totalMs));
+
+  /// T236 R4: 긴급 진동 중이면 이 진동을 건너뛰고(`vib.skip` why=urgent) true.
+  @visibleForTesting
+  bool skipForUrgent(String kind, DateTime now) {
+    final until = _urgentUntil;
+    if (until == null || !now.isBefore(until)) return false;
+    EventLog.instance.log('vib.skip', {'kind': kind, 'why': 'urgent'});
+    return true;
+  }
+
   Future<void> _vibrate(String kind, List<int> pattern, {String? src}) async {
+    if (skipForUrgent(kind, clock())) return;
     // T132 ④: 방향 진동이면 단계와 적용한 반복 간격(ms)을 함께 남긴다.
     final directional = kind == 'left' || kind == 'right';
     final level = directional ? vibrationPolicy.lastLevel : null;
@@ -2273,6 +2341,13 @@ class FeedbackService {
 
   /// 노면 안내 진동 한 번(T104·T153). [kind]는 road·line_on.
   Future<void> _surfaceVibrate(String kind, List<int> pattern) async {
+    // T236 R4: 긴급 진동은 새 긴급 진동만 끊는다 — 그 밖의 진동은 긴급 패턴이 끝날 때까지 쉰다.
+    final now = clock();
+    if (listEquals(pattern, urgencyPattern(Urgency.urgent))) {
+      noteUrgentVibration(now, pattern.fold<int>(0, (a, b) => a + b));
+    } else if (skipForUrgent(kind, now)) {
+      return;
+    }
     // T153: 차도·선형 블록 위는 양쪽 모터. 폰을 함께 내지 않으면 끝.
     final out = _sendToVibModule(kind, pattern);
     if (out == 'ble' && !vibModuleWithPhone) {
@@ -2351,10 +2426,17 @@ class FeedbackService {
   Future<void> announceRoute(String message,
       {bool userRequested = false, bool supersedes = false}) async {
     if (userRequested) _userRequestedMessage = message;
+    // T236(Astra 판정 R3): 재생 중·대기 중인 진입·건넘 안내는 목적지 낭독이 끊거나 밀어내지
+    // 않는다. P0는 원래 P1이 끊지 못한다(AudioPolicy.decide).
+    final phase = AppStrings.of(_language);
+    bool isPhase(String? m) =>
+        m == phase.enteredCrosswalkMessage || m == phase.crossedCrosswalkMessage;
+    final protectedPhase =
+        isPhase(audioPolicy.activeMessage) || isPhase(audioPolicy.pendingMessage);
     // T237(사용자 승인 2026-12-22): 건넌 직후 꺾기 안내가 오면 대기 슬롯 한 칸을
     // '건넜습니다'가 차지해 slot_full로 버려졌다(시뮬 M1 12/22, "9시 방향으로 도세요"
     // 한 번도 안 나옴). 대기 중인 '건넜습니다'와 합쳐 한 문장으로 말한다.
-    final crossed = AppStrings.of(_language).crossedCrosswalkMessage;
+    final crossed = phase.crossedCrosswalkMessage;
     final merge = !userRequested && audioPolicy.pendingMessage == crossed;
     if (merge) {
       audioPolicy.clearPending();
@@ -2363,7 +2445,7 @@ class FeedbackService {
     await _speak(merge ? '$crossed $message' : message,
         priority: FeedbackPriority.p1,
         userRequested: userRequested,
-        supersedes: supersedes);
+        supersedes: supersedes && !protectedPhase);
   }
 
   /// T241(사용자 승인 2026-12-23): 지금 꺾을 방향 안내. 무음 예산으로 버리지 않고, 대기
