@@ -2255,8 +2255,13 @@ void main() {
               containsPair('why', 'stale_crossed')));
       expect(s.audioPolicy.pendingMessage, approach);
       // approach -> front (17:54:53.51): 진입이 앞에 횡단보도를 대신한다(T157 B).
+      // T245: 진입은 최소 간격을 기다리지 않고 바로 말한다.
       await s.alert('front', 0.9, angleDegrees: 0);
-      expect(s.audioPolicy.pendingMessage, entry);
+      expect(s.audioPolicy.pendingMessage, isNull);
+      expect(
+          lines('say').last,
+          allOf(containsPair('text', entry), containsPair('act', 'speakNow'),
+              containsPair('why', 'after_p0')));
       expect(lines('say').where((m) => m['why'] == 'slot_full'), isEmpty);
 
       await waitDrain();
@@ -4053,6 +4058,30 @@ void main() {
       expect(s.audioPolicy.pendingMessage, ko.approachAheadMessage);
       expect(logged('say').where((m) => m['why'] == 'after_p0'), isEmpty);
       await tester.pump(const Duration(seconds: 5));
+      await _disposeIn(tester, s);
+    });
+
+    // T245: 12/24 12:59:40 차량 경고가 끝난 지 1.4초에 진입 -> 0.2초 뒤 방향 안내가 앞질렀다.
+    testWidgets('T245: 차량 경고가 막 끝났어도 진입 안내가 방향 안내보다 먼저 나온다',
+        (tester) async {
+      EventLog.instance.clearForTest();
+      final fake = install();
+      final s = FeedbackService();
+      await s.alert('front', 0.9);
+      await s.alert('approach', 0.9);
+      final now = DateTime.now();
+      s.audioPolicy.markStarted(FeedbackPriority.p0,
+          rank: P0Rank.danger, message: '차가 다가옵니다, 1시 방향');
+      s.audioPolicy.markFinished(FeedbackPriority.p0,
+          now.subtract(const Duration(seconds: 3)), now);
+      await s.alert('front', 0.9); // 진입, 각도 아직 없음(T243)
+      await tester.pump(const Duration(milliseconds: 200));
+      await s.alert('left', 0.9, angleDegrees: mild); // 각도가 나와 방향이 정해짐
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(fake.speaking, ko.enteredCrosswalkMessage);
+      expect(logged('say.defer').single, containsPair('text', leftMild));
+      await tester.pump(const Duration(seconds: 5));
+      expect(fake.played, [ko.enteredCrosswalkMessage, leftMild]);
       await _disposeIn(tester, s);
     });
 

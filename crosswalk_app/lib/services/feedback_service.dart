@@ -1203,11 +1203,17 @@ class FeedbackService {
     }
     // T108: 대기 슬롯에서 다시 꺼낸 요청은 처음 요청 시각을 그대로 쓴다(TTL 기준).
     final firstAt = requestedAt ?? now;
+    // T245: 진입 안내는 직전 발화 뒤 최소 간격을 기다리지 않는다 — 기다리는 사이 간격을
+    // 안 보는 방향 안내(P0)가 앞질렀다(12/24 12:59:40 차량 경고 뒤 "2시 방향" -> "진입").
+    final gapEnd = audioPolicy.nextAllowedAt;
+    final entryInGap = message == phase.enteredCrosswalkMessage &&
+        gapEnd != null &&
+        now.isBefore(gapEnd);
     var action = audioPolicy.decide(priority, now,
         rank: rank,
         message: message,
         supersedes: supersedes,
-        afterP0: afterP0,
+        afterP0: afterP0 || entryInGap,
         atP0Cut: atP0Cut,
         budgetExempt: budgetExempt);
     var why = audioPolicy.lastReason;
