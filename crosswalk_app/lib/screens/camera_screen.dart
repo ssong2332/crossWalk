@@ -31,7 +31,6 @@ import '../services/position_estimator.dart';
 import '../services/vehicle_approach.dart';
 import '../services/vehicle_detector.dart';
 import '../services/obstacle_alert.dart';
-import '../services/obstacle_detector.dart';
 import '../services/ground_projection.dart';
 import '../services/stripe_direction_estimator.dart';
 import '../services/score_timeline.dart';
@@ -153,12 +152,10 @@ class _CameraScreenState extends State<CameraScreen>
   final VehicleMode _vehicleMode = VehicleMode();
   bool _vehicleAlertEnabled = true;
   int _vehicleFrameCount = 0;
-  // T233: 장애물 검출(가까운 볼라드·사람 진동). 설정 "장애물 진동 알림"(기본 켬).
-  final ObstacleDetector _obstacleDetector = ObstacleDetector();
+  // T233: 가까운 사람 진동. 설정 "장애물 진동 알림"(기본 켬). 상자는 차량 검출과 같이 쓴다.
   final ObstacleAlerter _obstacleAlerter = ObstacleAlerter();
   final ObstacleSummary _obstacleSummary = ObstacleSummary();
   bool _obstacleAlertEnabled = true;
-  int _obstacleFrameCount = 0;
   // T233: 개발용 상자 표시(마지막 검출). 화면 전체 setState 없이 이 층만 다시 그린다.
   final ValueNotifier<List<ObstacleBox>> _obstacleBoxes = ValueNotifier(const []);
 
@@ -446,26 +443,15 @@ class _CameraScreenState extends State<CameraScreen>
               .log('model', {'name': 'pos', 'ok': false, 'err': '$e'});
           modelBroken = true;
         }
-        // T232: 차량 모델도 실패하면 차량 알림만 빠지고 계속 진행한다.
+        // T232: 차량 모델도 실패하면 차량 알림·장애물 진동만 빠지고 계속 진행한다.
         loadClock.reset();
         try {
           await _vehicleDetector.init();
           EventLog.instance.log('model',
               {'name': 'veh', 'ok': true, 'dur': loadClock.elapsedMilliseconds});
         } catch (e) {
-          debugPrint('[T232] 차량 모델 초기화 실패(차량 알림 없이 계속 진행): $e');
+          debugPrint('[T232] 차량 모델 초기화 실패(차량 알림·장애물 진동 없이 계속 진행): $e');
           EventLog.instance.log('model', {'name': 'veh', 'ok': false, 'err': '$e'});
-          modelBroken = true;
-        }
-        // T233: 장애물 모델도 실패하면 장애물 진동만 빠지고 계속 진행한다.
-        loadClock.reset();
-        try {
-          await _obstacleDetector.init();
-          EventLog.instance.log('model',
-              {'name': 'obs', 'ok': true, 'dur': loadClock.elapsedMilliseconds});
-        } catch (e) {
-          debugPrint('[T233] 장애물 모델 초기화 실패(장애물 진동 없이 계속 진행): $e');
-          EventLog.instance.log('model', {'name': 'obs', 'ok': false, 'err': '$e'});
           modelBroken = true;
         }
         // 감사 3: 모델을 여는 사이 화면이 닫혔으면 방금 만든 세션을 닫는다.
@@ -635,7 +621,6 @@ class _CameraScreenState extends State<CameraScreen>
   /// 감사 3: 화면이 닫힌 뒤 끝난 init이 만든 세션을 닫는다(dispose는 이미 지나갔다).
   void _closeModels() {
     _vehicleDetector.dispose();
-    _obstacleDetector.dispose();
     _classifier.dispose();
     _angleEstimator.dispose();
     _positionEstimator.dispose();
@@ -942,7 +927,6 @@ class _CameraScreenState extends State<CameraScreen>
     _updatePositionEstimate(image);
     _updateSurfaceGuidance(image);
     _updateVehicle(image);
-    _updateObstacle(image);
     _logStateIfChanged();
   }
 
@@ -953,36 +937,24 @@ class _CameraScreenState extends State<CameraScreen>
     if (mounted) setState(() => _obstacleAlertEnabled = enabled);
   }
 
-  /// T233: 장애물 검출 → 가까운 볼라드·사람이면 진동(걷는 내내, 횡단보도 상태와 무관).
-  /// 처리 프레임 5개 중 5번째(4·9)에 건다 — T234: 10개에 한 번은 12/13 실기기에서 1.6회/초라
-  /// 상자가 한 박자 늦었다(`obs.inf`). 모델마다 셈이 따로라 다른 모델과 정확히 어긋나지는 않는다.
-  /// 모델은 다른 isolate에서 돌고, 아직 돌고 있으면 이번 차례는 건너뛴다.
-  void _updateObstacle(CameraImage image) {
-    if (!_obstacleAlertEnabled || !_obstacleDetector.isReady) return;
-    _obstacleFrameCount++;
-    if (_obstacleFrameCount % 5 != 4 || _obstacleDetector.busy) return;
-    unawaited(_obstacleDetector
-        .detect(image, _modelRotations.upright)
-        .then((d) {
-      if (d == null || !mounted || _pausedForSettings || !_obstacleAlertEnabled) {
-        return;
-      }
-      final now = DateTime.now();
-      _obstacleBoxes.value = d.boxes;
-      final summary = _obstacleSummary.add(d.totalMs, d.infMs, d.preMs, now);
-      if (summary != null) EventLog.instance.log('obs.inf', summary);
-      final alert = _obstacleAlerter.pick(d.boxes, now, still: _isStillNow);
-      if (alert == null || !_feedback.obstacleAlert()) return;
-      _obstacleAlerter.commit(alert, now);
-      EventLog.instance.log('obs.alert', {
-        'kind': obstacleClassNames[alert.cls],
-        'side': alert.side,
-        'h': double.parse(alert.h.toStringAsFixed(3)),
-        's': double.parse(alert.score.toStringAsFixed(2)),
-      });
-    }, onError: (Object e) {
-      EventLog.instance.log('error', {'where': 'obstacle', 'msg': '$e'});
-    }));
+  /// T233: 가까운 사람이면 진동(걷는 내내, 횡단보도 상태와 무관).
+  /// 상자는 [_updateVehicle]의 검출 결과를 같이 쓴다(모델을 따로 돌리지 않음).
+  void _handleObstacles(VehicleDetection d, DateTime now,
+      {required bool quiet}) {
+    final boxes = obstacleBoxesOf(d.boxes, d.people);
+    _obstacleBoxes.value = boxes;
+    final summary = _obstacleSummary.add(d.totalMs, d.infMs, d.preMs, now);
+    if (summary != null) EventLog.instance.log('obs.inf', summary);
+    if (quiet) return;
+    final alert = _obstacleAlerter.pick(boxes, now, still: _isStillNow);
+    if (alert == null || !_feedback.obstacleAlert()) return;
+    _obstacleAlerter.commit(alert, now);
+    EventLog.instance.log('obs.alert', {
+      'kind': obstacleClassNames[alert.cls],
+      'side': alert.side,
+      'h': double.parse(alert.h.toStringAsFixed(3)),
+      's': double.parse(alert.score.toStringAsFixed(2)),
+    });
   }
 
   void _setVehicleAlertEnabled(bool enabled) {
@@ -998,19 +970,23 @@ class _CameraScreenState extends State<CameraScreen>
     _vehicleApproach.reset();
   }
 
-  /// T232: 차량 검출 → 다가옴 판정 → 알림. 검출기는 차량 파악 모드([VehicleMode] —
-  /// 횡단보도 상태가 된 뒤, 벗어나고 10초·걷는 중 3초까지)에서만 돈다. 처리 프레임 5개 중 2번째(1·6)에
+  /// T232: 차량 검출 → 다가옴 판정 → 알림. 다가옴 판정은 차량 파악 모드([VehicleMode] —
+  /// 횡단보도 상태가 된 뒤, 벗어나고 10초·걷는 중 3초까지)에서만 한다. 검출기는 그 모드이거나
+  /// 장애물 진동([_handleObstacles])이 켜져 있으면 돈다. 처리 프레임 5개 중 2번째(1·6)에
   /// 건다 — 분류기(0·5)·각도(3)·위치(7)·노면(9)과 겹치지 않게. 모델은 다른 isolate에서
   /// 돌고, 아직 돌고 있으면 이번 차례는 건너뛴다.
   void _updateVehicle(CameraImage image) {
-    if (!_vehicleAlertEnabled || !_vehicleDetector.isReady) return;
-    final change = _vehicleMode.update(_guidanceLabel, DateTime.now(),
-        walking: !_isStillNow);
-    if (change != null) {
-      EventLog.instance.log('veh.mode', change);
-      if (change['on'] == false) _vehicleApproach.reset();
+    if (!_vehicleDetector.isReady) return;
+    if (_vehicleAlertEnabled) {
+      final change = _vehicleMode.update(_guidanceLabel, DateTime.now(),
+          walking: !_isStillNow);
+      if (change != null) {
+        EventLog.instance.log('veh.mode', change);
+        if (change['on'] == false) _vehicleApproach.reset();
+      }
     }
-    if (!_vehicleMode.active) return;
+    final vehicleOn = _vehicleAlertEnabled && _vehicleMode.active;
+    if (!vehicleOn && !_obstacleAlertEnabled) return;
     _vehicleFrameCount++;
     if (_vehicleFrameCount % 5 != 1 || _vehicleDetector.busy) return;
     // shortcut: 가로 장착(개발 설정)도 세로 시야각을 쓴다 — 가로 장착을 다시 쓰면 긴 변 시야각으로.
@@ -1020,35 +996,38 @@ class _CameraScreenState extends State<CameraScreen>
     unawaited(_vehicleDetector
         .detect(image, _modelRotations.upright)
         .then((d) {
-      if (d == null ||
-          !mounted ||
-          _pausedForSettings ||
-          !_vehicleAlertEnabled ||
-          !_vehicleMode.active) {
-        return;
-      }
+      if (d == null || !mounted || _pausedForSettings) return;
       final now = DateTime.now();
-      final summary = _vehicleSummary.add(
-          d.boxes, d.totalMs, d.infMs, d.preMs, now);
-      if (summary != null) EventLog.instance.log('veh', summary);
-      final state = _guidanceLabel;
-      final alert =
-          _vehicleApproach.update(d.boxes, now,
-              gate: true, hfovDeg: hfov, walking: !_isStillNow);
-      if (alert == null) return;
-      EventLog.instance.log('veh.alert', {
-        'kind': alert.kind.name,
-        'clock': alert.clock,
-        'ar': double.parse(alert.areaRatio.toStringAsFixed(2)),
-        'hr': double.parse(alert.heightGrow.toStringAsFixed(2)),
-        'walk': !_isStillNow,
-        'h': double.parse(alert.heightRatio.toStringAsFixed(3)),
-        'st': state,
-      });
-      unawaited(_feedback.vehicleAlert(alert.kind, alert.clock));
+      // 차량 알림이 먼저 — 냈으면 이번 결과로는 장애물 진동을 내지 않는다(더 낮은 순위).
+      final vehicleFired = _vehicleAlertEnabled &&
+          _vehicleMode.active &&
+          _handleVehicles(d, now, hfov);
+      if (_obstacleAlertEnabled) _handleObstacles(d, now, quiet: vehicleFired);
     }, onError: (Object e) {
       EventLog.instance.log('error', {'where': 'vehicle', 'msg': '$e'});
     }));
+  }
+
+  /// 알림을 냈으면 true.
+  bool _handleVehicles(VehicleDetection d, DateTime now, double hfov) {
+    final summary =
+        _vehicleSummary.add(d.boxes, d.totalMs, d.infMs, d.preMs, now);
+    if (summary != null) EventLog.instance.log('veh', summary);
+    final state = _guidanceLabel;
+    final alert = _vehicleApproach.update(d.boxes, now,
+        gate: true, hfovDeg: hfov, walking: !_isStillNow);
+    if (alert == null) return false;
+    EventLog.instance.log('veh.alert', {
+      'kind': alert.kind.name,
+      'clock': alert.clock,
+      'ar': double.parse(alert.areaRatio.toStringAsFixed(2)),
+      'hr': double.parse(alert.heightGrow.toStringAsFixed(2)),
+      'walk': !_isStillNow,
+      'h': double.parse(alert.heightRatio.toStringAsFixed(3)),
+      'st': state,
+    });
+    unawaited(_feedback.vehicleAlert(alert.kind, alert.clock));
+    return true;
   }
 
   // T106: 화면 상태(`_fieldState`)가 바뀔 때만 한 줄 남긴다.
@@ -1943,7 +1922,6 @@ class _CameraScreenState extends State<CameraScreen>
     _controller?.dispose();
     _debugFrameSub?.cancel();
     _vehicleDetector.dispose();
-    _obstacleDetector.dispose();
     _obstacleBoxes.dispose();
     _classifier.dispose();
     _angleEstimator.dispose();
@@ -2450,7 +2428,7 @@ class _CameraScreenState extends State<CameraScreen>
       body: Stack(
         children: [
           if (showPreview) Positioned.fill(child: _buildFullBleedPreview()),
-          // T233: 장애물 검출 상자(개발용 — '개발용 기록'을 켰을 때만). 가로 장착(개발 설정)은
+          // T233: 검출 상자(개발용 — '개발용 기록'을 켰을 때만). 가로 장착(개발 설정)은
           // 모델 입력 방향이 미리보기와 달라 그리지 않는다.
           if (showPreview && devInfo && _mount == CameraMount.portrait)
             Positioned.fill(

@@ -12,8 +12,12 @@ import 'vehicle_approach.dart';
 
 /// 검출 한 번의 결과와 시간(ms). [preMs] 전처리, [infMs] 모델(다른 isolate), [totalMs] 전체.
 class VehicleDetection {
-  const VehicleDetection(this.boxes, this.preMs, this.infMs, this.totalMs);
+  const VehicleDetection(
+      this.boxes, this.people, this.preMs, this.infMs, this.totalMs);
   final List<VehicleBox> boxes;
+
+  /// 사람(COCO 0) — 가까운 사람 진동용. 차량 다가옴 판정에는 넣지 않는다.
+  final List<VehicleBox> people;
   final int preMs;
   final int infMs;
   final int totalMs;
@@ -25,6 +29,7 @@ class VehicleDetection {
 /// 출력 [N,85] 디코드(xy=(o+격자)·stride, wh=exp(o)·stride, 점수=obj·cls최대), NMS IoU 0.45.
 /// PC와 다른 점: 쓰는 5개 클래스만 남긴 **뒤** NMS — 자전거·오토바이 위 사람 상자가
 /// 그 상자를 지우지 않게(PC는 80클래스 전체 NMS 뒤 차량만 남김, 자전거는 쓰지 않았음).
+/// 사람은 같은 까닭으로 따로 NMS해 [VehicleDetection.people]로 낸다(장애물 진동이 쓴다).
 class VehicleDetector {
   static const assetPath = 'assets/model/vehicle_yolox_tiny.onnx';
   static const inputSize = 416;
@@ -91,8 +96,9 @@ class VehicleDetector {
         o?.release();
       }
       final rows = (raw.first as List).cast<List>();
-      final boxes = decode(rows, lb.ratio, lb.width, lb.height);
-      return VehicleDetection(boxes, preMs, infMs, clock.elapsedMilliseconds);
+      final d = decodeAll(rows, lb.ratio, lb.width, lb.height);
+      return VehicleDetection(
+          d.vehicles, d.people, preMs, infMs, clock.elapsedMilliseconds);
     } finally {
       tensor.release();
       runOptions.release();
@@ -171,8 +177,18 @@ class VehicleDetector {
   /// 남기고 IoU 0.45 NMS(클래스 무관 — 같은 차가 car·truck 둘로 나오면 하나만).
   @visibleForTesting
   static List<VehicleBox> decode(
+          List<List> rows, double ratio, int width, int height) =>
+      decodeAll(rows, ratio, width, height).vehicles;
+
+  /// COCO80의 사람.
+  static const personCls = 0;
+
+  /// [decode]와 같은 디코드로 차량과 사람을 나눠 낸다. NMS도 따로 한다.
+  @visibleForTesting
+  static ({List<VehicleBox> vehicles, List<VehicleBox> people}) decodeAll(
       List<List> rows, double ratio, int width, int height) {
-    final cands = <VehicleBox>[];
+    final vehicles = <VehicleBox>[];
+    final people = <VehicleBox>[];
     var row = 0;
     for (final stride in _strides) {
       final n = inputSize ~/ stride;
@@ -188,17 +204,28 @@ class VehicleDetector {
           }
           final score = obj * (o[best] as num).toDouble();
           final cls = best - 5;
-          if (score < scoreThreshold || vehicleKindOf(cls) == null) continue;
+          if (score < scoreThreshold) continue;
+          final person = cls == personCls;
+          if (!person && vehicleKindOf(cls) == null) continue;
           final cx = ((o[0] as num) + gx) * stride;
           final cy = ((o[1] as num) + gy) * stride;
           final bw = math.exp((o[2] as num).toDouble()) * stride;
           final bh = math.exp((o[3] as num).toDouble()) * stride;
           final kx = ratio * width, ky = ratio * height;
-          cands.add(VehicleBox(cls, score, (cx - bw / 2) / kx,
-              (cy - bh / 2) / ky, (cx + bw / 2) / kx, (cy + bh / 2) / ky));
+          (person ? people : vehicles).add(VehicleBox(
+              cls,
+              score,
+              (cx - bw / 2) / kx,
+              (cy - bh / 2) / ky,
+              (cx + bw / 2) / kx,
+              (cy + bh / 2) / ky));
         }
       }
     }
+    return (vehicles: _nms(vehicles), people: _nms(people));
+  }
+
+  static List<VehicleBox> _nms(List<VehicleBox> cands) {
     cands.sort((a, b) => b.score.compareTo(a.score));
     final kept = <VehicleBox>[];
     for (final c in cands) {

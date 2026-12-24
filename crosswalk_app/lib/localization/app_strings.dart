@@ -578,7 +578,7 @@ class AppStrings {
     settingsVehicleAlertNote: '횡단보도를 인식한 뒤(벗어나고 10초까지) 다가오는 차·오토바이·'
         '자전거를 시계 방향으로 알려줍니다.',
     settingsObstacleAlertLabel: '장애물 진동 알림',
-    settingsObstacleAlertNote: '걷는 동안 가까운 볼라드·사람을 진동으로 알려줍니다(음성 없음).',
+    settingsObstacleAlertNote: '걷는 동안 가까운 사람을 진동으로 알려줍니다(음성 없음).',
     settingsExperimentalSectionHeader: '실험 기능',
     settingsSurfaceGuidanceLabel: '노면 안내 (실험)',
     settingsSurfaceGuidanceNote: '점자블록·차도를 음성으로 알려줍니다. '
@@ -781,8 +781,8 @@ class AppStrings {
         'leaving it), announces approaching cars, motorcycles and bicycles by '
         'clock direction.',
     settingsObstacleAlertLabel: 'Obstacle vibration alerts',
-    settingsObstacleAlertNote: 'While walking, vibrates for a nearby bollard or '
-        'person (no voice).',
+    settingsObstacleAlertNote: 'While walking, vibrates for a nearby person '
+        '(no voice).',
     settingsExperimentalSectionHeader: 'Experimental',
     settingsSurfaceGuidanceLabel: 'Surface guidance (experimental)',
     settingsSurfaceGuidanceNote: 'Announces guide blocks and roads. '
