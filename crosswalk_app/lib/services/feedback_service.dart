@@ -2324,7 +2324,7 @@ class FeedbackService {
     await vibrateUrgency(car ? Urgency.urgent : Urgency.warn, 'vehicle');
   }
 
-  /// T233(사용자 결정 2026-12-12): 가까운 볼라드·사람 — **진동만**(음성 없음), 경고(warn).
+  /// T233(사용자 결정 2026-12-12): 가까운 사람(볼라드는 새 모델 뒤) — **진동만**(음성 없음), 경고(warn).
   /// 가장 낮은 순위: 이탈 방향 진동이 반복 중([directionTimer])이거나 다른 진동이 나가는
   /// 중([isVibrating])이면 끊지 않고 내지 않는다(false — 부른 쪽은 쿨다운을 걸지 않는다).
   bool obstacleAlert() {

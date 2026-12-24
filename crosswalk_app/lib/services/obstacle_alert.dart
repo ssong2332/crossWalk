@@ -1,10 +1,14 @@
 import 'dart:math' as math;
 
-/// T233(사용자 결정 2026-12-12): 장애물 검출 모델(T230 1회차, yolo11n 10종)의 상자로
-/// **가까운 볼라드·사람만** 진동으로 알린다. 플러그인에 의존하지 않는 순수 로직이라
-/// 단위 테스트로 판정을 고정한다. 검출(ONNX)은 `obstacle_detector.dart`.
+import 'vehicle_approach.dart';
 
-/// 모델 출력 종류 순서(`train/obstacle_t230/ds_r1.yaml` names).
+/// T233(사용자 결정 2026-12-12): 검출 상자로 **가까운 장애물만** 진동으로 알린다.
+/// 플러그인에 의존하지 않는 순수 로직이라 단위 테스트로 판정을 고정한다.
+/// 사용자 결정 2026-12-24: AGPL-3.0인 yolo11n 10종 모델을 뺐다. 상자는 차량 모델
+/// (YOLOX-tiny, `vehicle_detector.dart`)에서 오고([obstacleBoxesOf]) 지금은 **사람만**
+/// 알린다. 볼라드는 새 모델이 나올 때까지 나오지 않는다(판정 코드는 그대로 둔다).
+
+/// 장애물 종류 순서(뺀 모델의 출력 순서를 이름표로 계속 쓴다).
 const obstacleClassNames = [
   'kickboard', 'bollard', 'cone', 'car', 'person', //
   'bicycle', 'motorcycle', 'pole', 'sign', 'other',
@@ -44,6 +48,8 @@ double obstacleIoU(ObstacleBox a, ObstacleBox b) {
 }
 
 /// 사용자 추가 요청(2026-12-12): 시험할 때 화면에 그리는 종류와 점수 기준(개발용 표시).
+/// 아래 근거 수치는 뺀 yolo11n 모델의 것이다 — YOLOX로는 다시 재지 않았다(2026-12-24).
+/// 킥보드·콘·볼라드는 YOLOX에 없는 종류라 지금은 나오지 않는다.
 /// 차·사람·볼라드 0.5 = 경고 기준과 같음(1회차 검증 정밀도 볼라드 1.00·사람 0.91, 차 0.70 —
 /// `train/obstacle_t230/eval_r1_last.json` conf0.5, 앱과 같은 416 정사각 입력으로 다시 재도 같음).
 /// 킥보드 0.25 = ultralytics predict 기본값. 검증 사진 66장에서 킥보드 점수가 0.011을 넘은 적이
@@ -61,6 +67,32 @@ const obstacleDrawScore = {
   obsBicycle: 0.5,
   obsMotorcycle: 0.5,
 };
+
+/// 차량 모델(COCO80)의 상자를 장애물 상자로 바꾼다. [obstacleDrawScore] 미만은 버린다.
+List<ObstacleBox> obstacleBoxesOf(
+    List<VehicleBox> vehicles, List<VehicleBox> people) {
+  final out = <ObstacleBox>[];
+  void add(int cls, VehicleBox b) {
+    if (b.score < obstacleDrawScore[cls]!) return;
+    out.add(ObstacleBox(cls, b.score, b.x0, b.y0, b.x1, b.y1));
+  }
+
+  for (final p in people) {
+    add(obsPerson, p);
+  }
+  for (final v in vehicles) {
+    final kind = v.kind;
+    if (kind == null) continue;
+    add(
+        switch (kind) {
+          VehicleKind.car => obsCar,
+          VehicleKind.motorcycle => obsMotorcycle,
+          VehicleKind.bicycle => obsBicycle,
+        },
+        v);
+  }
+  return out;
+}
 
 /// 알림 한 건. [side]는 상자 중심이 화면 가로 3등분 중 어디인가(left·front·right).
 class ObstacleAlert {

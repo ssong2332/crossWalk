@@ -87,6 +87,20 @@ void main() {
       expect(VehicleDetector.decode(rows, 1.0, 416, 416), isEmpty);
     });
 
+    test('사람은 people로 따로: 겹친 자전거를 지우지 않고, 사람끼리는 NMS', () {
+      final rows = emptyRows();
+      final i = 2704 + 10 * 26 + 10; // stride 16
+      setRow(rows, i, 0.5, 0.5, 4, 4, 0.9, 1, 0.8); // bicycle 0.72
+      setRow(rows, i + 1, -0.5, 0.5, 4, 4, 0.95, 0, 0.95); // 같은 자리 사람
+      setRow(rows, i + 2, -1.4, 0.5, 4, 4, 0.9, 0, 0.9); // 겹친 사람
+      setRow(rows, 2704, 0.5, 0.5, 2, 2, 0.6, 0, 0.6); // 0.36 버림
+      final d = VehicleDetector.decodeAll(rows, 1.0, 416, 416);
+      expect(d.vehicles.map((x) => x.cls).toList(), [1]);
+      expect(d.people, hasLength(1));
+      expect(d.people.single.cls, VehicleDetector.personCls);
+      expect(d.people.single.score, closeTo(0.9025, 1e-9));
+    });
+
     test('NMS: 겹치는 car·truck은 점수 높은 하나, 떨어진 상자는 남김', () {
       final rows = emptyRows();
       final i = 2704 + 10 * 26 + 10; // stride 16
