@@ -345,6 +345,7 @@ class _CameraScreenState extends State<CameraScreen>
       (e) {
         final now = DateTime.now();
         _feedback.addAccelerometer(e.x, e.y, e.z, now);
+        _addGravity(e.x, e.y, e.z);
         if (_groundPathEnabled) _groundHud.addAccel(e.x, e.y, e.z, now);
       },
       onError: (Object e) {
@@ -354,6 +355,20 @@ class _CameraScreenState extends State<CameraScreen>
       },
       cancelOnError: true,
     );
+  }
+
+  /// T252: 걸음 흔들림을 걸러 낸 하늘 방향(약 0.6초 평균). 센서가 없으면 null.
+  PhoneUp? _phoneUp;
+  void _addGravity(double x, double y, double z) {
+    final m = math.sqrt(x * x + y * y + z * z);
+    if (m < 7 || m > 12.5) return; // 발 디딤·흔들림
+    final p = _phoneUp ?? (x: x / m, y: y / m, z: z / m);
+    const k = 0.1;
+    final nx = p.x + (x / m - p.x) * k;
+    final ny = p.y + (y / m - p.y) * k;
+    final nz = p.z + (z / m - p.z) * k;
+    final n = math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (n > 0) _phoneUp = (x: nx / n, y: ny / n, z: nz / n);
   }
 
   Future<void> _initCamera() async {
@@ -954,7 +969,21 @@ class _CameraScreenState extends State<CameraScreen>
     final summary = _obstacleSummary.add(d.totalMs, d.infMs, d.preMs, now);
     if (summary != null) EventLog.instance.log('obs.inf', summary);
     if (quiet) return;
-    final alert = _obstacleAlerter.pick(boxes, now, still: _isStillNow);
+    // T252: 0.6배·가로 장착은 화각·방향이 달라 앞길 판정을 하지 않는다.
+    final up = _ultraWideEnabled || _mount != CameraMount.portrait
+        ? null
+        : _phoneUp;
+    final alert =
+        _obstacleAlerter.pick(boxes, now, still: _isStillNow, up: up);
+    final passed = _obstacleAlerter.passed;
+    if (passed != null) {
+      EventLog.instance.log('obs.pass', {
+        'kind': obstacleClassNames[passed.alert.cls],
+        'side': passed.alert.side,
+        'h': double.parse(passed.alert.h.toStringAsFixed(3)),
+        'off': double.parse(passed.offM.toStringAsFixed(2)),
+      });
+    }
     if (alert == null || !_feedback.obstacleAlert()) return;
     _obstacleAlerter.commit(alert, now);
     EventLog.instance.log('obs.alert', {
