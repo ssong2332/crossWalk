@@ -31,10 +31,13 @@ import '../services/position_estimator.dart';
 import '../services/vehicle_approach.dart';
 import '../services/vehicle_detector.dart';
 import '../services/obstacle_alert.dart';
+import '../services/ground_hud.dart';
 import '../services/ground_projection.dart';
 import '../services/stripe_direction_estimator.dart';
 import '../services/score_timeline.dart';
 import '../services/share_picker.dart';
+import '../services/walk_info.dart';
+import '../widgets/ground_path_overlay.dart';
 import '../widgets/haptic_score.dart';
 import '../widgets/obstacle_overlay.dart';
 import '../widgets/route_overlay.dart';
@@ -339,7 +342,11 @@ class _CameraScreenState extends State<CameraScreen>
     _accelSub = accelerometerEventStream(
             samplingPeriod: SensorInterval.uiInterval)
         .listen(
-      (e) => _feedback.addAccelerometer(e.x, e.y, e.z, DateTime.now()),
+      (e) {
+        final now = DateTime.now();
+        _feedback.addAccelerometer(e.x, e.y, e.z, now);
+        if (_groundPathEnabled) _groundHud.addAccel(e.x, e.y, e.z, now);
+      },
       onError: (Object e) {
         EventLog.instance.log('still', {'on': false, 'why': 'error'});
         _accelSub?.cancel();
@@ -928,6 +935,7 @@ class _CameraScreenState extends State<CameraScreen>
     _updateSurfaceGuidance(image);
     _updateVehicle(image);
     _logStateIfChanged();
+    _updateGroundPath();
   }
 
   void _setObstacleAlertEnabled(bool enabled) {
@@ -986,18 +994,25 @@ class _CameraScreenState extends State<CameraScreen>
       }
     }
     final vehicleOn = _vehicleAlertEnabled && _vehicleMode.active;
-    if (!vehicleOn && !_obstacleAlertEnabled) return;
+    // T246: 노면 길 표시도 사람·차 상자를 쓴다(가려진 곳을 안 그리려고).
+    final groundOn = _groundPathRunning;
+    if (!vehicleOn && !_obstacleAlertEnabled && !groundOn) return;
     _vehicleFrameCount++;
     if (_vehicleFrameCount % 5 != 1 || _vehicleDetector.busy) return;
     // shortcut: 가로 장착(개발 설정)도 세로 시야각을 쓴다 — 가로 장착을 다시 쓰면 긴 변 시야각으로.
     final hfov = _ultraWideEnabled
         ? VehicleApproach.hfovUltraWide
         : VehicleApproach.hfovNormal;
+    final groundPose =
+        groundOn ? _groundHud.poseNow(_uprightAspect(image)) : null;
     unawaited(_vehicleDetector
         .detect(image, _modelRotations.upright)
         .then((d) {
       if (d == null || !mounted || _pausedForSettings) return;
       final now = DateTime.now();
+      if (groundPose != null) {
+        _groundHud.setBoxes([...d.boxes, ...d.people], groundPose, now);
+      }
       // 차량 알림이 먼저 — 냈으면 이번 결과로는 장애물 진동을 내지 않는다(더 낮은 순위).
       final vehicleFired = _vehicleAlertEnabled &&
           _vehicleMode.active &&
@@ -1329,13 +1344,151 @@ class _CameraScreenState extends State<CameraScreen>
     if (mounted) setState(() => _crosswalkGateEnabled = enabled);
   }
 
+  // T246: 카메라 노면 위 길 표시(실험, 설정에서 켬 — 기본 꺼짐). 길 안내 중이고
+  // 횡단보도 안내가 없을 때만 돈다 — 횡단보도 안내에는 관여하지 않는다.
+  final GroundHud _groundHud = GroundHud();
+  bool _groundPathEnabled = false;
+
+  /// 스위치의 마지막 값 — 모델을 여는 사이 다시 끄면 켜지 않는다.
+  bool _groundPathWanted = false;
+
+  /// 이번 프레임의 노면 로짓과 찍은 순간의 자세, 그때까지 걸린 ms.
+  ({List logits, GroundPose pose, int ms})? _groundPending;
+  StreamSubscription<GyroscopeEvent>? _gyroSub;
+
+  /// `hud` 기록: 마지막으로 남긴 상태와 때, 그 뒤로 돈 횟수와 가장 오래 걸린 ms.
+  ({String? why, DateTime at})? _hudLogged;
+  int _hudRuns = 0, _hudMaxMs = 0;
+
+  /// 횡단보도 화면·안내와 겹치지 않는 상태인가(노면 안내의 상태 게이트와 같다).
+  bool get _groundPathAllowed =>
+      _fieldState == 'none' || _fieldState == 'crossed';
+
+  /// 화면에 띠를 올릴 조건. 0.6배·가로는 노면 모델이 학습 조건 밖이고 화각도 모른다.
+  bool get _groundPathShown =>
+      _groundPathEnabled &&
+      !_powerSaveMode &&
+      !_ultraWideEnabled &&
+      _mount == CameraMount.portrait;
+
+  bool get _groundPathRunning =>
+      _groundPathShown &&
+      _groundPathAllowed &&
+      _surfaceEstimator.isReady &&
+      WalkInfoService.instance.routeFix != null;
+
+  /// 똑바로 세운 화면의 가로/세로.
+  double _uprightAspect(CameraImage image) {
+    final d = AngleEstimator.displaySize(
+        _modelRotations.upright, image.width, image.height);
+    return d[0] / d[1];
+  }
+
+  GroundFrame? _nextGroundFrame(DateTime now, double frameAspect) {
+    if (_pausedForSettings) return null;
+    final fix = WalkInfoService.instance.routeFix;
+    if (fix == null) {
+      _groundHud.clear();
+      return null;
+    }
+    _groundHud.setFix(fix.geo, fix.me, fix.acc, fix.speed, fix.at);
+    final f = _groundHud.frame(now, frameAspect,
+        still: _isStillNow, allowed: _groundPathAllowed);
+    if (_groundPathAllowed) _logHud(now);
+    return f;
+  }
+
+  /// 이번 프레임의 노면 결과로 길을 다시 정한다. 횡단보도·차량 처리가 모두 끝난 뒤에
+  /// 부르고, 여기서 난 오류는 그쪽으로 새지 않는다.
+  void _updateGroundPath() {
+    final pending = _groundPending;
+    if (pending == null) return;
+    _groundPending = null;
+    final clock = Stopwatch()..start();
+    try {
+      _groundHud.onMask(GroundMask.fromLogits(pending.logits, pending.pose),
+          DateTime.now(),
+          still: _isStillNow);
+    } catch (e) {
+      EventLog.instance.log('error', {'where': 'ground', 'msg': '$e'});
+    }
+    _hudRuns++;
+    _hudMaxMs = math.max(_hudMaxMs, pending.ms + clock.elapsedMilliseconds);
+  }
+
+  /// 보이고 숨는 것이 바뀔 때, 그리고 5초마다 한 줄.
+  void _logHud(DateTime now) {
+    final why = _groundHud.hideWhy;
+    final last = _hudLogged;
+    if (last != null &&
+        last.why == why &&
+        now.difference(last.at).inSeconds < 5) {
+      return;
+    }
+    _hudLogged = (why: why, at: now);
+    EventLog.instance.log('hud', {
+      'on': why == null,
+      if (why != null) 'why': why,
+      'clash': double.parse(_groundHud.clash.toStringAsFixed(2)),
+      'n': _hudRuns,
+      'ms': _hudMaxMs,
+    });
+    _hudRuns = 0;
+    _hudMaxMs = 0;
+  }
+
+  Future<void> _setGroundPathEnabled(bool enabled) async {
+    EventLog.instance.log('set', {'key': 'groundPath', 'value': enabled});
+    _groundPathWanted = enabled;
+    if (enabled && !_surfaceEstimator.isReady) {
+      final loadClock = Stopwatch()..start();
+      try {
+        await _surfaceEstimator.init();
+        EventLog.instance.log('model', {
+          'name': 'surface',
+          'ok': true,
+          'dur': loadClock.elapsedMilliseconds,
+        });
+      } catch (e) {
+        debugPrint('[T246] 노면 모델 초기화 실패: $e');
+        EventLog.instance
+            .log('model', {'name': 'surface', 'ok': false, 'err': '$e'});
+        return;
+      }
+      if (!mounted || !_groundPathWanted) return;
+    }
+    _groundHud.clear();
+    _hudLogged = null;
+    unawaited(_gyroSub?.cancel());
+    _gyroSub = null;
+    WalkInfoService.instance.onCompass = enabled ? _groundHud.addCompass : null;
+    if (enabled) {
+      _gyroSub = gyroscopeEventStream(samplingPeriod: SensorInterval.gameInterval)
+          .listen((e) => _groundHud.addGyro(e.x, e.y, e.z, DateTime.now()),
+              onError: (Object _) {}); // 자이로가 없으면 몸을 돌리는 동안 숨는다.
+    }
+    if (mounted) setState(() => _groundPathEnabled = enabled);
+  }
+
   void _updateSurfaceGuidance(CameraImage image) {
-    if (!_surfaceRunning) return;
+    final groundOn = _groundPathRunning;
+    if (!_surfaceRunning && !groundOn) return;
     _surfaceFrameCount++;
     if (_surfaceFrameCount % 10 != 9) return;
     final rot = _modelRotations.upright;
     final surfClock = Stopwatch()..start();
-    final f = _surfaceEstimator.estimate(image, rot);
+    final groundPose =
+        groundOn ? _groundHud.poseNow(_uprightAspect(image)) : null;
+    final f = _surfaceEstimator.estimate(image, rot,
+        onLogits: groundPose == null
+            ? null
+            : (l) => _groundPending = (
+                  logits: l,
+                  pose: groundPose,
+                  ms: surfClock.elapsedMilliseconds
+                ));
+    // T246: 길 표시만 켰으면 여기까지 — 아래 확인·안내는 종전 설정에서만 돈다.
+    if (!_surfaceRunning) return;
     if (f == null) {
       EventLog.instance.log('surf', {'ok': false, 'dur': surfClock.elapsedMilliseconds});
       return;
@@ -1908,6 +2061,8 @@ class _CameraScreenState extends State<CameraScreen>
   void dispose() {
     _noCallTicker?.cancel();
     _accelSub?.cancel();
+    _gyroSub?.cancel();
+    if (_groundPathEnabled) WalkInfoService.instance.onCompass = null;
     if (_scoreEnabled) EventLog.instance.tap = null;
     // T153: 모듈을 떼고 끈다(STOP 뒤 연결 해제).
     if (_vibModuleEnabled) {
@@ -2221,6 +2376,8 @@ class _CameraScreenState extends State<CameraScreen>
                   onSurfaceGuidanceChanged: _setSurfaceEnabled,
                   cautionGuidanceEnabled: _cautionEnabled,
                   onCautionGuidanceChanged: _setCautionEnabled,
+                  groundPathEnabled: _groundPathEnabled,
+                  onGroundPathChanged: _setGroundPathEnabled,
                   crosswalkGateEnabled: _crosswalkGateEnabled,
                   onCrosswalkGateChanged: _setCrosswalkGateEnabled,
                   eventLogEnabled: EventLog.instance.enabled,
@@ -2428,6 +2585,15 @@ class _CameraScreenState extends State<CameraScreen>
       body: Stack(
         children: [
           if (showPreview) Positioned.fill(child: _buildFullBleedPreview()),
+          // T246: 노면 위 길 — 미리보기 바로 위, 글자·노란 면 아래.
+          if (showPreview && _groundPathShown)
+            Positioned.fill(
+              child: GroundPathOverlay(
+                nextFrame: _nextGroundFrame,
+                frameAspect: previewAspect,
+                reducedMotion: reducedMotion,
+              ),
+            ),
           // T233: 검출 상자(개발용 — '개발용 기록'을 켰을 때만). 가로 장착(개발 설정)은
           // 모델 입력 방향이 미리보기와 달라 그리지 않는다.
           if (showPreview && devInfo && _mount == CameraMount.portrait)

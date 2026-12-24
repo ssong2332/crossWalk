@@ -217,6 +217,9 @@ class AppStrings {
   final String settingsSurfaceGuidanceNote;
   final String settingsCautionGuidanceLabel;
   final String settingsCautionGuidanceNote;
+  // T246: 카메라 노면 위 길 표시(실험, 기본 꺼짐).
+  final String settingsGroundPathLabel;
+  final String settingsGroundPathNote;
   // T125: 노면 횡단보도 확인(개발, 기본 꺼짐).
   final String settingsCrosswalkGateLabel;
   final String settingsCrosswalkGateNote;
@@ -416,6 +419,8 @@ class AppStrings {
     required this.settingsSurfaceGuidanceNote,
     required this.settingsCautionGuidanceLabel,
     required this.settingsCautionGuidanceNote,
+    required this.settingsGroundPathLabel,
+    required this.settingsGroundPathNote,
     required this.settingsCrosswalkGateLabel,
     required this.settingsCrosswalkGateNote,
     required this.settingsDevLogSectionHeader,
@@ -586,6 +591,10 @@ class AppStrings {
     settingsCautionGuidanceLabel: '주의 구역 안내 (실험)',
     settingsCautionGuidanceNote: '맨홀·그레이팅("발밑 주의")과 가로수 구역("가로수")을 '
         '음성으로 알려줍니다. 횡단보도 안내 중에는 말하지 않습니다. 배터리를 더 씁니다.',
+    settingsGroundPathLabel: '바닥에 길 표시 (실험)',
+    settingsGroundPathNote: '목적지 안내 중에 가야 할 길을 카메라 화면의 바닥 위에 그립니다. '
+        '횡단보도 안내 중이거나 방향·위치·바닥 인식이 불안정하면 숨깁니다. '
+        '길이 틀릴 수 있습니다. 배터리를 더 씁니다.',
     settingsCrosswalkGateLabel: '노면 횡단보도 확인 (개발)',
     settingsCrosswalkGateNote: '노면 모델이 횡단보도를 거의 못 보면 "앞에 횡단보도"를 '
         '말하지 않습니다. 노면 안내나 주의 구역 안내가 켜져 있을 때만 동작합니다. '
@@ -791,6 +800,10 @@ class AppStrings {
     settingsCautionGuidanceNote: 'Announces manholes and gratings ("Watch your step") and '
         'street tree zones ("Street tree"). Silent while crosswalk guidance is active. '
         'Uses more battery.',
+    settingsGroundPathLabel: 'Path on the ground (experimental)',
+    settingsGroundPathNote: 'While navigating, draws the path to follow on the ground in the '
+        'camera view. Hidden during crosswalk guidance or when heading, position or '
+        'ground recognition is unstable. The path can be wrong. Uses more battery.',
     settingsCrosswalkGateLabel: 'Surface crosswalk check (dev)',
     settingsCrosswalkGateNote: 'Skips "Crosswalk ahead" when the surface model barely '
         'sees a crosswalk. Works only while surface or caution guidance is on. '

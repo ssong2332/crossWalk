@@ -112,6 +112,31 @@ void main() {
     await fb.dispose();
   });
 
+  test('T246: routeFix는 경로 안내 중에만 있고 마지막 위치를 준다', () async {
+    final positions = StreamController<Position>();
+    WalkInfoService.debugPositionSource = () => positions.stream;
+    WalkInfoService.debugHttpGet = (uri, headers) async =>
+        uri.path == '/tmap/routes/pedestrian' ? geo : <String, dynamic>{};
+    final fb = FeedbackService();
+    final w = WalkInfoService.instance;
+    expect(await w.start(fb), isNull);
+    positions.add(at(0));
+    await pumpEventQueue();
+    expect(w.routeFix, isNull);
+    expect(await w.startRouteTo(dest), isNull);
+    positions.add(at(10));
+    await pumpEventQueue();
+    final f = w.routeFix!;
+    expect(f.geo, same(w.nav!.geo));
+    expect(f.me.y, closeTo(10, 0.01));
+    expect(f.acc, 5);
+    w.stopRoute();
+    expect(w.routeFix, isNull);
+    await w.stop();
+    await positions.close();
+    await fb.dispose();
+  });
+
   // T239: 시뮬 12/23 auto_m1_9 — hold가 풀릴 때 서 있어 새 위치가 없으면 안내가 안 나왔다.
   // auto_m3_5 s1047 — 마지막 위치가 멀면(12m 밖) 예고를 내지 않고 다음 위치를 기다린다.
   for (final (after, lastM, said) in [

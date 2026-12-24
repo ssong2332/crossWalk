@@ -49,7 +49,7 @@
 | `log.on` / `log.off` | 설정에서 기록을 켬/끔 | — | `event_log.dart` `setEnabled` |
 | `log.share` | 기록 보내기 | `files`(개수), `status`(공유 창 결과) 또는 `err` | `camera_screen.dart` `_shareEventLog` |
 | `app.life` | 앱 생명주기 변화 | `state`(resumed/inactive/hidden/paused/detached) | `camera_screen.dart` `didChangeAppLifecycleState` |
-| `set` | 설정 변경 | `key`(lang/speechRate/vibrationMs/surface/caution/cwGate/torch/powerSave/ultraWide/mount/frameSave, T153: vibModule/vibModuleWithPhone/vibModuleStrength, T232: vehicle, T233: obstacle), `value`. `mount`면 `rot`(각도·위치·노면 입력 회전)·`crot`(분류기 입력 회전)도 | `feedback_service.dart`, `camera_screen.dart` |
+| `set` | 설정 변경 | `key`(lang/speechRate/vibrationMs/surface/caution/cwGate/torch/powerSave/ultraWide/mount/frameSave, T153: vibModule/vibModuleWithPhone/vibModuleStrength, T232: vehicle, T233: obstacle, T246: groundPath), `value`. `mount`면 `rot`(각도·위치·노면 입력 회전)·`crot`(분류기 입력 회전)도 | `feedback_service.dart`, `camera_screen.dart` |
 | `model` | 모델 불러오기 | `name`(cls/angle/pos/surface/veh/obs), `ok`, `dur`(ms) 또는 `err` | `camera_screen.dart` `_initCamera`, `_setSurfaceEnabled` |
 | `camera` | 카메라 스트림 시작 | `ok`, `sensor`(센서 회전), `pw`·`ph`(미리보기 폭·높이 숫자 — 2026-10-21 전 기록은 `preview` 문자열이고 릴리스에서 "Instance of 'Size'"로 찍혀 쓸 수 없음), `zoomMin`·`zoomMax`, `cams` | `camera_screen.dart` `_initCamera` |
 | `camera.frame` | 카메라를 연 뒤 첫 프레임 (B안 ①) | `iw`·`ih`(이미지 스트림 실제 폭·높이, 센서 방향), `fmt` | `camera_screen.dart` `_onFrame` |
@@ -57,7 +57,7 @@
 | `frame.start` | 프레임 저장을 켬 | `dir`(묶음 폴더 이름), `mb`(기존 프레임 합계) 또는 `err` | `_setFrameSaveEnabled` |
 | `frame` | 프레임 한 장 저장 끝남 | `file`(`f_<t>.jpg`), `ok`, `kb`, `dur`(인코딩+쓰기 ms), `del`(상한 때문에 지운 장 수), `rot`·`crot`, `err` | `_onFrame` |
 | `frame.share` | 프레임 보내기 | `files`, `status` 또는 `err` | `_shareFrames` |
-| `error` | 초기화 실패. T232·T233: 차량·장애물 검출 한 번이 실패 | `where`(permission/camera/model_integrity/init, T232: vehicle, T233: obstacle), `msg` 또는 `permanent` | `camera_screen.dart` `_initCamera`, `_updateVehicle`, `_updateObstacle` |
+| `error` | 초기화 실패. T232·T233: 차량·장애물 검출 한 번이 실패 | `where`(permission/camera/model_integrity/init, T232: vehicle, T233: obstacle, T246: ground), `msg` 또는 `permanent` | `camera_screen.dart` `_initCamera`, `_updateVehicle`, `_updateObstacle` |
 | `cls` | 분류기가 실제로 돈 프레임 (처리 프레임 5개 중 1번) | `best`(최고 클래스), `conf`(스무딩 평균 확률), `ok`(임계값 통과), `probs`(이번 프레임 6클래스), `avg`(스무딩 평균 6클래스), `dur`(ms) | `camera_screen.dart` `_onFrame` |
 | `angle` | 각도 모델이 돈 프레임 | `raw`, `smooth`, `label`, `dur` | `_updateAngleEstimate` |
 | `pos` | 위치 모델이 돈 프레임 | `raw`, `smooth`, `label`, `dur` | `_updatePositionEstimate` |
@@ -67,6 +67,7 @@
 | `hold.end` | "횡단 중" 유지를 발밑이 인도라서 일찍 풂 (T118 — 10초 만료·위·crossed로 풀린 것은 `state`만 남음) | `why`(ground), `to`(이번 판정), `said`(T140: 위 지속 >= 6초라 "횡단보도를 건넜습니다"를 요청했는가 — 실제 재생 여부는 뒤따르는 `say` 줄), `dur`(T140: 위로 들어온 뒤 해제까지 초, 소수 3자리. 들어온 시각을 모르면 null), `walk_ms`(T157: 그중 서 있지 않은 시간, ms), `still_ratio`(T157: 서 있던 시간 / 위 지속, 소수 3자리). `said`는 T157부터 걸은 시간 >= 6초(`groundCrossedMinWalk`)까지 본 최종 결정 | `CameraScreen` 분류 결과 처리 |
 | `surf.ev` | 노면 판정표 이벤트 | `names`(road/dotBlock/linearOn/linearRight/linearLeft/linearLost 목록), `st` | `_updateSurfaceGuidance` |
 | `surf.mute` | T137: 노면 이벤트 중 말하지 않고 기록만 남긴 것 — '점자블록 왼쪽/오른쪽/벗어났습니다'(`SurfaceGuide.linearSideSpeechEnabled` = false, 10/26 밤 판정 가능 8건 중 1건만 맞음). 같은 판정의 `surf.ev` 바로 뒤에 나온다 | `names`(linearRight/linearLeft/linearLost 목록; T148부터 dotBlock도 — '멈춤 블록입니다'를 `SurfaceGuide.dotBlockSpeechEnabled` = false로 끔) | `FeedbackService.surfaceAlert` |
+| `hud` | T246: 노면 위 길 표시(설정 켬, 경로 안내 중) — 보이고 숨는 것이 바뀔 때와 5초마다. 횡단보도 안내 중·무판정에는 남기지 않는다 | `on`, `why`(start / route 경로·위치 없음 / off_route / gps / gps_old 걷는데 위치가 10초 안 옴 / compass / pose 폰 자세 / surface 노면 인식이 흔들림 / surface_old 노면 결과가 1.5초 안 옴), `clash`(노면 인식이 기억과 다른 비율), `n`(지난 줄 뒤 노면 모델을 돌린 횟수), `ms`(그중 최대 — 전처리·추론·길 계산 전부) | `camera_screen.dart` `_logHud` |
 | `state` | 화면 상태가 바뀜 (무판정·오류 포함, 1초 안) | `from`, `to`, `edge`, `conf` | `_logStateIfChanged` |
 | `still` | T133: 가속도로 본 '서 있음'이 바뀜 (`StillnessDetector`) / 가속도 센서 오류 | `on`(true = 서 있음), `mot`(바뀐 순간의 움직임 크기 = 최근 1초 \|a\| 표준편차, m/s²) / 오류면 `on`=false, `why`=error | `FeedbackService.addAccelerometer`, `CameraScreen._startStillness` |
 | `mot` | T137: 흔들림 값 1초마다 — 기록 남기기가 켜져 있을 때만, 창(최근 1초 표본 5개 이상)이 찬 뒤부터 | `mot`(최근 1초 \|a\| 표준편차, m/s², 소수 3자리 — `still`의 `mot`과 같은 값), `still`(지금 서 있음 판정, 센서 멈춤은 보지 않음) | `FeedbackService.addAccelerometer` |

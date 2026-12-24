@@ -217,6 +217,7 @@ class WalkInfoService {
   StreamSubscription<Position>? _sub;
   FeedbackService? _feedback;
   Position? _last;
+  DateTime? _lastAt;
   String? _area;
   DateTime? _areaCheckedAt;
   List<CrosswalkInfo> _std = const [];
@@ -241,6 +242,28 @@ class WalkInfoService {
 
   /// T204: 카메라 화면 미니맵이 듣는다(RouteOverlay).
   final ValueNotifier<RouteView?> view = ValueNotifier(null);
+
+  /// T246: 나침반 표본을 하나씩 넘겨받을 곳(노면 길 표시). 없으면 null.
+  void Function(double heading)? onCompass;
+
+  /// T246: 경로 안내 중의 경로와 마지막 위치. 안내 중이 아니거나 위치가 없으면 null.
+  ({
+    RouteGeometry geo,
+    math.Point<double> me,
+    double acc,
+    double speed,
+    DateTime at
+  })? get routeFix {
+    final geo = _nav?.geo, pos = _last, at = _lastAt;
+    if (geo == null || pos == null || at == null) return null;
+    return (
+      geo: geo,
+      me: geo.frame.toXY(pos.latitude, pos.longitude),
+      acc: pos.accuracy,
+      speed: pos.speed,
+      at: at
+    );
+  }
 
   bool get running => _sub != null;
   NavGuide? get nav => _nav;
@@ -305,6 +328,7 @@ class WalkInfoService {
   void _onPosition(Position pos) {
     _last = pos;
     final now = DateTime.now();
+    _lastAt = now;
     final checked = _areaCheckedAt;
     if (checked == null || now.difference(checked).inSeconds >= 60) {
       _areaCheckedAt = now;
@@ -705,6 +729,7 @@ class WalkInfoService {
       if (g == null) return;
       final h = compassHeading(g, [e.x, e.y, e.z]);
       if (h == null) return;
+      onCompass?.call(h);
       _compass.add(h);
       if (_compass.length > 10) _compass.removeAt(0);
       // 방향 확인도 그리기와 같은 초당 5번까지.

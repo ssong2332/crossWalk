@@ -53,6 +53,7 @@ void main() {
     ValueChanged<bool>? onSurfaceGuidanceChanged,
     bool cautionGuidanceEnabled = false,
     ValueChanged<bool>? onCautionGuidanceChanged,
+    ValueChanged<bool>? onGroundPathChanged,
     bool crosswalkGateEnabled = false,
     ValueChanged<bool>? onCrosswalkGateChanged,
     bool eventLogEnabled = true,
@@ -74,6 +75,7 @@ void main() {
         onSurfaceGuidanceChanged: onSurfaceGuidanceChanged,
         cautionGuidanceEnabled: cautionGuidanceEnabled,
         onCautionGuidanceChanged: onCautionGuidanceChanged,
+        onGroundPathChanged: onGroundPathChanged,
         crosswalkGateEnabled: crosswalkGateEnabled,
         onCrosswalkGateChanged: onCrosswalkGateChanged,
         eventLogEnabled: eventLogEnabled,
@@ -242,6 +244,29 @@ void main() {
       await tester.tap(finder);
       await tester.pumpAndSettle();
       expect(caution, isTrue);
+      expect(surface, isNull, reason: '노면 안내 스위치는 건드리지 않는다');
+    });
+
+    testWidgets('T246: 바닥에 길 표시 — 기본 꺼짐, 켜면 onGroundPathChanged(true)',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 5000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      bool? path;
+      bool? surface;
+      await tester.pumpWidget(buildSettingsScreen(
+        feedback: FeedbackService(),
+        language: AppLanguage.ko,
+        onLanguageChanged: (_) {},
+        onSurfaceGuidanceChanged: (v) => surface = v,
+        onGroundPathChanged: (v) => path = v,
+      ));
+      await tester.pumpAndSettle();
+      final finder = find.widgetWithText(SwitchListTile, '바닥에 길 표시 (실험)');
+      expect(tester.widget<SwitchListTile>(finder).value, isFalse);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+      expect(path, isTrue);
       expect(surface, isNull, reason: '노면 안내 스위치는 건드리지 않는다');
     });
 
