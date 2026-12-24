@@ -108,7 +108,7 @@ class ScoreTimeline {
     switch (event) {
       case 'say':
         switch (data['act']) {
-          case 'play':
+          case 'speakNow': // SpeechAction.speakNow.name
             _takePending(text);
             final rate = data['rate'];
             speech.add(ScoreSpeech(text, at,
