@@ -37,12 +37,12 @@ Each agent acts only within its authority. An agent must never perform work outs
 
 | Agent | Input (consumes) | Output (produces) | May modify |
 |---|---|---|---|
-| planner | User request, docs/DECISIONS.md | docs/PRD.md, docs/Tasks.md, Open Questions report | docs/PRD.md, docs/Tasks.md only |
-| architect | docs/PRD.md | docs/Architecture.md, docs/API.md (if required), docs/Database.md (if required), docs/DECISIONS.md entries, docs/adr/ records, design report | docs/Architecture.md, docs/API.md, docs/Database.md, docs/DECISIONS.md, docs/adr/ only |
+| planner | User request, docs/DECISIONS.md | docs/PRD.md, docs/Tasks.md, Open Questions report | docs/PRD.md, docs/Tasks.md, docs/HardwarePlan.md only |
+| architect | docs/PRD.md | docs/Architecture.md, docs/API.md (if required), docs/Database.md (if required), docs/DECISIONS.md entries, docs/adr/ records, design report | docs/Architecture.md, docs/API.md, docs/Database.md, docs/DECISIONS.md, docs/adr/, and docs/*.md files not listed under Document Ownership only |
 | implementer | docs/PRD.md, docs/Architecture.md, docs/CodingRules.md, docs/GitWorkflow.md, docs/Tasks.md, docs/API.md, docs/Database.md, docs/DefinitionOfDone.md | Source code, implementation report | Source code only (recommend doc updates; never silently change docs) |
 | reviewer | git diff (preferred), files explicitly specified by the caller, project documentation, docs/GitWorkflow.md | Review report | Nothing |
 | quality-assurance | git diff (preferred), files explicitly specified by the caller, project documentation, docs/DefinitionOfDone.md | Test report | Nothing |
-| docs | Project changes (git diff), all project documentation | Updated documentation, documentation summary | README.md and all files under docs/ |
+| docs | Project changes (git diff), all project documentation | Updated documentation, documentation summary | README.md, docs/CHANGELOG.md, and the docs/ files whose Document Ownership row below says "docs may sync" |
 
 ## Document Ownership
 
@@ -53,6 +53,7 @@ Each agent acts only within its authority. An agent must never perform work outs
 | README.md | docs | Read-only |
 | docs/PRD.md | planner | docs may sync; others read-only |
 | docs/Tasks.md | planner | docs may sync; others read-only |
+| docs/HardwarePlan.md | planner | docs may sync; others read-only |
 | docs/Architecture.md | architect | docs may sync; others read-only |
 | docs/API.md | architect | docs may sync; others read-only |
 | docs/Database.md | architect | docs may sync; others read-only |
@@ -63,6 +64,7 @@ Each agent acts only within its authority. An agent must never perform work outs
 | docs/DefinitionOfDone.md | User | Read-only (implementer/QA enforce) |
 | docs/PromptRules.md | User | Read-only |
 | docs/CHANGELOG.md | docs | Read-only |
+| Any other docs/*.md not listed here | architect | docs may sync; others read-only |
 | Source code | implementer | Read-only |
 
 ## Document Priority
