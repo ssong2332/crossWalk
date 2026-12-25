@@ -12,12 +12,15 @@ import 'vehicle_approach.dart';
 
 /// 검출 한 번의 결과와 시간(ms). [preMs] 전처리, [infMs] 모델(다른 isolate), [totalMs] 전체.
 class VehicleDetection {
-  const VehicleDetection(
-      this.boxes, this.people, this.preMs, this.infMs, this.totalMs);
+  const VehicleDetection(this.boxes, this.people, this.obstacles, this.preMs,
+      this.infMs, this.totalMs);
   final List<VehicleBox> boxes;
 
   /// 사람(COCO 0) — 가까운 사람 진동용. 차량 다가옴 판정에는 넣지 않는다.
   final List<VehicleBox> people;
+
+  /// T251: 낮은 장애물(볼라드·라바콘·차선규제봉·돌 등, 한 종류) — 장애물 진동용.
+  final List<VehicleBox> obstacles;
   final int preMs;
   final int infMs;
   final int totalMs;
@@ -30,6 +33,8 @@ class VehicleDetection {
 /// PC와 다른 점: 쓰는 5개 클래스만 남긴 **뒤** NMS — 자전거·오토바이 위 사람 상자가
 /// 그 상자를 지우지 않게(PC는 80클래스 전체 NMS 뒤 차량만 남김, 자전거는 쓰지 않았음).
 /// 사람은 같은 까닭으로 따로 NMS해 [VehicleDetection.people]로 낸다(장애물 진동이 쓴다).
+/// T251: 같은 모델 뒤에 낮은 장애물 머리(둘째 출력 `obstacle` [N,6])를 붙였다. 첫 출력은 붙이기
+/// 전과 값이 같다(검증 104장 최대 차이 0). 학습 자료: 직접 찍은 사진 + AI-Hub "인도보행 영상".
 class VehicleDetector {
   static const assetPath = 'assets/model/vehicle_yolox_tiny.onnx';
   static const inputSize = 416;
@@ -90,15 +95,18 @@ class VehicleDetector {
           await session.runAsync(runOptions, {'images': tensor}) ?? const [];
       final infMs = infClock.elapsedMilliseconds;
       if (outputs.isEmpty) return null;
-      final out = outputs.first as OrtValueTensor;
-      final raw = out.value as List;
+      final raw = [
+        for (final o in outputs) ((o as OrtValueTensor).value as List).first
+      ];
       for (final o in outputs) {
         o?.release();
       }
-      final rows = (raw.first as List).cast<List>();
-      final d = decodeAll(rows, lb.ratio, lb.width, lb.height);
-      return VehicleDetection(
-          d.vehicles, d.people, preMs, infMs, clock.elapsedMilliseconds);
+      final d = decodeAll(
+          (raw[0] as List).cast<List>(), lb.ratio, lb.width, lb.height);
+      final low = decodeObstacles(
+          (raw[1] as List).cast<List>(), lb.ratio, lb.width, lb.height);
+      return VehicleDetection(d.vehicles, d.people, low, preMs, infMs,
+          clock.elapsedMilliseconds);
     } finally {
       tensor.release();
       runOptions.release();
@@ -224,6 +232,12 @@ class VehicleDetector {
     }
     return (vehicles: _nms(vehicles), people: _nms(people));
   }
+
+  /// T251: 둘째 출력 [N,6]. 식과 NMS가 같고 종류가 하나(0)라 [decodeAll]의 people 칸으로 나온다.
+  @visibleForTesting
+  static List<VehicleBox> decodeObstacles(
+          List<List> rows, double ratio, int width, int height) =>
+      decodeAll(rows, ratio, width, height).people;
 
   static List<VehicleBox> _nms(List<VehicleBox> cands) {
     cands.sort((a, b) => b.score.compareTo(a.score));

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -59,6 +60,30 @@ void main() {
     WalkInfoService.debugHttpGet = null;
   });
 
+  test('T249: 표준데이터가 실패해도 멈추지 않고 상태 코드를 남긴다', () async {
+    final positions = StreamController<Position>();
+    WalkInfoService.debugPositionSource = () => positions.stream;
+    WalkInfoService.debugHttpGet = (uri, headers) async {
+      if (uri.path == '/tmap/geo/reversegeocoding') {
+        return {
+          'addressInfo': {'city_do': '경기도', 'gu_gun': '성남시 분당구'}
+        };
+      }
+      throw const HttpException('HTTP 500');
+    };
+    final w = WalkInfoService.instance;
+    expect(await w.start(FeedbackService()), isNull);
+    positions.add(at(0));
+    await pumpEventQueue();
+    final lines = EventLog.instance.earlyLines
+        .map((l) => jsonDecode(l) as Map<String, dynamic>)
+        .toList();
+    expect(lines.singleWhere((m) => m['ev'] == 'walk.error'),
+        allOf(containsPair('where', 'std'), containsPair('e', 'HTTP 500')));
+    expect(lines.where((m) => m['ev'] == 'walk.data'), hasLength(1));
+    await positions.close();
+  });
+
   test('5번: 경로 응답을 기다리는 사이 안내를 끝내면 늦은 응답을 버린다', () async {
     final positions = StreamController<Position>();
     final route = Completer<Map<String, dynamic>>();
@@ -107,6 +132,31 @@ void main() {
     positions.add(at(10));
     await pumpEventQueue();
     expect(await w.startRouteTo(dest), isNull);
+    await w.stop();
+    await positions.close();
+    await fb.dispose();
+  });
+
+  test('T246: routeFix는 경로 안내 중에만 있고 마지막 위치를 준다', () async {
+    final positions = StreamController<Position>();
+    WalkInfoService.debugPositionSource = () => positions.stream;
+    WalkInfoService.debugHttpGet = (uri, headers) async =>
+        uri.path == '/tmap/routes/pedestrian' ? geo : <String, dynamic>{};
+    final fb = FeedbackService();
+    final w = WalkInfoService.instance;
+    expect(await w.start(fb), isNull);
+    positions.add(at(0));
+    await pumpEventQueue();
+    expect(w.routeFix, isNull);
+    expect(await w.startRouteTo(dest), isNull);
+    positions.add(at(10));
+    await pumpEventQueue();
+    final f = w.routeFix!;
+    expect(f.geo, same(w.nav!.geo));
+    expect(f.me.y, closeTo(10, 0.01));
+    expect(f.acc, 5);
+    w.stopRoute();
+    expect(w.routeFix, isNull);
     await w.stop();
     await positions.close();
     await fb.dispose();

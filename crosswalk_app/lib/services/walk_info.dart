@@ -217,6 +217,7 @@ class WalkInfoService {
   StreamSubscription<Position>? _sub;
   FeedbackService? _feedback;
   Position? _last;
+  DateTime? _lastAt;
   String? _area;
   DateTime? _areaCheckedAt;
   List<CrosswalkInfo> _std = const [];
@@ -241,6 +242,28 @@ class WalkInfoService {
 
   /// T204: 카메라 화면 미니맵이 듣는다(RouteOverlay).
   final ValueNotifier<RouteView?> view = ValueNotifier(null);
+
+  /// T246: 나침반 표본을 하나씩 넘겨받을 곳(노면 길 표시). 없으면 null.
+  void Function(double heading)? onCompass;
+
+  /// T246: 경로 안내 중의 경로와 마지막 위치. 안내 중이 아니거나 위치가 없으면 null.
+  ({
+    RouteGeometry geo,
+    math.Point<double> me,
+    double acc,
+    double speed,
+    DateTime at
+  })? get routeFix {
+    final geo = _nav?.geo, pos = _last, at = _lastAt;
+    if (geo == null || pos == null || at == null) return null;
+    return (
+      geo: geo,
+      me: geo.frame.toXY(pos.latitude, pos.longitude),
+      acc: pos.accuracy,
+      speed: pos.speed,
+      at: at
+    );
+  }
 
   bool get running => _sub != null;
   NavGuide? get nav => _nav;
@@ -305,6 +328,7 @@ class WalkInfoService {
   void _onPosition(Position pos) {
     _last = pos;
     final now = DateTime.now();
+    _lastAt = now;
     final checked = _areaCheckedAt;
     if (checked == null || now.difference(checked).inSeconds >= 60) {
       _areaCheckedAt = now;
@@ -533,14 +557,35 @@ class WalkInfoService {
       if (area == _area || gu.isEmpty) return;
       _area = area;
       EventLog.instance.log('walk.area', {'area': area});
-      _std = await _fetchStd(city, gu);
-      _signlamp =
-          city == '경기도' && kGgKey.isNotEmpty ? await _fetchSignlamp(gu) : const [];
+      // T249: 한쪽이 실패해도 다른 쪽은 받는다 — 11/24~12/24 기록에서 표준데이터가 매번
+      // HTTP 500이라 경기도 자료를 요청조차 못 했다.
+      final std = await _tryFetch('std', () => _fetchStd(city, gu));
+      final signlamp = city == '경기도' && kGgKey.isNotEmpty
+          ? await _tryFetch('signlamp', () => _fetchSignlamp(gu))
+          : null;
+      _std = std ?? const [];
+      _signlamp = signlamp ?? const [];
+      if (std == null && signlamp == null) _area = null; // 1분 뒤 다시.
       EventLog.instance.log('walk.data',
           {'area': area, 'std': _std.length, 'signlamp': _signlamp.length});
     } catch (e) {
       _area = null;
       EventLog.instance.log('walk.error', {'where': 'area', 'e': '${e.runtimeType}'});
+    }
+  }
+
+  /// 실패하면 기록하고 null. 상태 코드(`HTTP 500`)를 남기되, 주소(키)가 붙는 toString은
+  /// 쓰지 않는다.
+  Future<List<CrosswalkInfo>?> _tryFetch(
+      String where, Future<List<CrosswalkInfo>> Function() fetch) async {
+    try {
+      return await fetch();
+    } catch (e) {
+      EventLog.instance.log('walk.error', {
+        'where': where,
+        'e': e is HttpException ? e.message : '${e.runtimeType}',
+      });
+      return null;
     }
   }
 
@@ -705,6 +750,7 @@ class WalkInfoService {
       if (g == null) return;
       final h = compassHeading(g, [e.x, e.y, e.z]);
       if (h == null) return;
+      onCompass?.call(h);
       _compass.add(h);
       if (_compass.length > 10) _compass.removeAt(0);
       // 방향 확인도 그리기와 같은 초당 5번까지.

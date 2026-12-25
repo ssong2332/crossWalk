@@ -217,6 +217,9 @@ class AppStrings {
   final String settingsSurfaceGuidanceNote;
   final String settingsCautionGuidanceLabel;
   final String settingsCautionGuidanceNote;
+  // T246: 카메라 노면 위 길 표시(실험, 기본 꺼짐).
+  final String settingsGroundPathLabel;
+  final String settingsGroundPathNote;
   // T125: 노면 횡단보도 확인(개발, 기본 꺼짐).
   final String settingsCrosswalkGateLabel;
   final String settingsCrosswalkGateNote;
@@ -327,6 +330,8 @@ class AppStrings {
   // rather than hidden — this app's primary users are blind, and being able
   // to say which build is installed is what makes support possible.
   final String settingsBuildLabel;
+  // T251: AI-Hub 이용 조건 — 이 자료로 배운 모델을 쓰면 출처를 밝힌다.
+  final String settingsDataCredit;
 
   const AppStrings._({
     required this.initializing,
@@ -416,6 +421,8 @@ class AppStrings {
     required this.settingsSurfaceGuidanceNote,
     required this.settingsCautionGuidanceLabel,
     required this.settingsCautionGuidanceNote,
+    required this.settingsGroundPathLabel,
+    required this.settingsGroundPathNote,
     required this.settingsCrosswalkGateLabel,
     required this.settingsCrosswalkGateNote,
     required this.settingsDevLogSectionHeader,
@@ -488,6 +495,7 @@ class AppStrings {
     required this.settingsVibrationWeakLabel,
     required this.settingsVibrationStrongLabel,
     required this.settingsBuildLabel,
+    required this.settingsDataCredit,
   });
 
   static const AppStrings _ko = AppStrings._(
@@ -578,7 +586,8 @@ class AppStrings {
     settingsVehicleAlertNote: '횡단보도를 인식한 뒤(벗어나고 10초까지) 다가오는 차·오토바이·'
         '자전거를 시계 방향으로 알려줍니다.',
     settingsObstacleAlertLabel: '장애물 진동 알림',
-    settingsObstacleAlertNote: '걷는 동안 가까운 사람을 진동으로 알려줍니다(음성 없음).',
+    settingsObstacleAlertNote: '걷는 동안 앞길의 가까운 사람과 볼라드·라바콘 같은 낮은 장애물을 '
+        '진동으로 알려줍니다(음성 없음). 놓칠 수 있습니다.',
     settingsExperimentalSectionHeader: '실험 기능',
     settingsSurfaceGuidanceLabel: '노면 안내 (실험)',
     settingsSurfaceGuidanceNote: '점자블록·차도를 음성으로 알려줍니다. '
@@ -586,6 +595,10 @@ class AppStrings {
     settingsCautionGuidanceLabel: '주의 구역 안내 (실험)',
     settingsCautionGuidanceNote: '맨홀·그레이팅("발밑 주의")과 가로수 구역("가로수")을 '
         '음성으로 알려줍니다. 횡단보도 안내 중에는 말하지 않습니다. 배터리를 더 씁니다.',
+    settingsGroundPathLabel: '바닥에 길 표시 (실험)',
+    settingsGroundPathNote: '목적지 안내 중에 가야 할 길을 카메라 화면의 바닥 위에 그립니다. '
+        '횡단보도 안내 중이거나 방향·위치·바닥 인식이 불안정하면 숨깁니다. '
+        '길이 틀릴 수 있습니다. 배터리를 더 씁니다.',
     settingsCrosswalkGateLabel: '노면 횡단보도 확인 (개발)',
     settingsCrosswalkGateNote: '노면 모델이 횡단보도를 거의 못 보면 "앞에 횡단보도"를 '
         '말하지 않습니다. 노면 안내나 주의 구역 안내가 켜져 있을 때만 동작합니다. '
@@ -685,6 +698,8 @@ class AppStrings {
     settingsVibrationWeakLabel: '약하게',
     settingsVibrationStrongLabel: '강하게',
     settingsBuildLabel: '빌드',
+    settingsDataCredit: '장애물 인식 학습 자료: AI-Hub "인도보행 영상" '
+        '(한국지능정보사회진흥원)',
   );
 
   static const AppStrings _en = AppStrings._(
@@ -781,8 +796,8 @@ class AppStrings {
         'leaving it), announces approaching cars, motorcycles and bicycles by '
         'clock direction.',
     settingsObstacleAlertLabel: 'Obstacle vibration alerts',
-    settingsObstacleAlertNote: 'While walking, vibrates for a nearby person '
-        '(no voice).',
+    settingsObstacleAlertNote: 'While walking, vibrates for a nearby person or low '
+        'obstacle (bollard, traffic cone) in your path (no voice). It can miss some.',
     settingsExperimentalSectionHeader: 'Experimental',
     settingsSurfaceGuidanceLabel: 'Surface guidance (experimental)',
     settingsSurfaceGuidanceNote: 'Announces guide blocks and roads. '
@@ -791,6 +806,10 @@ class AppStrings {
     settingsCautionGuidanceNote: 'Announces manholes and gratings ("Watch your step") and '
         'street tree zones ("Street tree"). Silent while crosswalk guidance is active. '
         'Uses more battery.',
+    settingsGroundPathLabel: 'Path on the ground (experimental)',
+    settingsGroundPathNote: 'While navigating, draws the path to follow on the ground in the '
+        'camera view. Hidden during crosswalk guidance or when heading, position or '
+        'ground recognition is unstable. The path can be wrong. Uses more battery.',
     settingsCrosswalkGateLabel: 'Surface crosswalk check (dev)',
     settingsCrosswalkGateNote: 'Skips "Crosswalk ahead" when the surface model barely '
         'sees a crosswalk. Works only while surface or caution guidance is on. '
@@ -902,6 +921,8 @@ class AppStrings {
     settingsVibrationWeakLabel: 'Weaker',
     settingsVibrationStrongLabel: 'Stronger',
     settingsBuildLabel: 'Build',
+    settingsDataCredit: 'Obstacle model training data: AI-Hub "Sidewalk walking '
+        'video" (National Information Society Agency, Korea)',
   );
 
   factory AppStrings.of(AppLanguage language) =>
