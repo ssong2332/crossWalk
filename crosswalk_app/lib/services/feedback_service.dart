@@ -1332,6 +1332,20 @@ class FeedbackService {
       audioPolicy.markFinished(priority, start, end,
           current: current, countBudget: !userReq);
       onEnd?.call(result);
+      // T247: '건넜습니다'가 차도·차량 경고에 끊겼으면 버리지 않고 그 경고 뒤에 다시 말한다
+      // (12/24 18:08:19 0.05초 만에 끊겨 못 들음). 상한은 처음 요청부터 8초 그대로이고,
+      // 그사이 새 횡단이 시작되면 T187이 지운다.
+      if (!current &&
+          message.startsWith(phase.crossedCrosswalkMessage) &&
+          audioPolicy.activeRank == P0Rank.danger &&
+          audioPolicy.putPending(priority, message, firstAt)) {
+        EventLog.instance.log('say', {
+          'text': message,
+          'p': priority.index,
+          'act': SpeechAction.queue.name,
+          'why': 'cut_danger',
+        });
+      }
       // T131: 끼워 넣은 진입 안내가 끝나면(끊겼어도) 기다리게 한 P0를 내보낸다.
       // T132 ②: 바로 재생된 진입 안내도 같다.
       if (inserted) _releaseInsertHeld();
