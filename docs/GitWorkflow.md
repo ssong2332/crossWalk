@@ -3,7 +3,7 @@
 Owner: User. implementer follows; reviewer checks compliance.
 
 ## Prohibitions
-- No direct commits to `main`.
+- No direct commits to `master` or `develop`.
 - No force-push to shared branches.
 - No `--no-verify` / hook skipping.
 - No commit without a passing local test run.

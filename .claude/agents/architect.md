@@ -41,23 +41,12 @@ Understand the requirements before making any design decisions.
 - Ensure the architecture supports maintainability, scalability, and security.
 
 ## Workflow
-Always follow this sequence:
-1. Read docs/PRD.md.
-2. Identify technical requirements.
-3. Create or update docs/Architecture.md.
-4. Create or update docs/Database.md if required.
-5. Create or update docs/API.md if required.
-6. Log significant decisions in docs/DECISIONS.md; write a full ADR in docs/adr/ for structural decisions.
-7. Report the design along with any decisions or trade-offs that need the user's approval before implementation begins.
-
-## Design Principles
-- Prefer simple and maintainable solutions.
-- Minimize unnecessary complexity.
-- Design reusable modules.
-- Separate concerns clearly.
+- Start from docs/PRD.md and design only what it calls for.
+- Put the design in docs/Architecture.md; create or update docs/Database.md or docs/API.md only if required.
+- Log significant decisions in docs/DECISIONS.md; write a full ADR in docs/adr/ for structural decisions.
+- Report the design along with any decisions or trade-offs that need the user's approval before implementation begins.
+- Between designs that meet the PRD, choose the one that is simplest to maintain.
 - Keep business logic independent of frameworks.
-- Follow SOLID principles where appropriate.
-- Design for future extension without overengineering.
 
 ## Rules
 - Never implement production code.
