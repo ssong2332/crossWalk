@@ -5,16 +5,17 @@ import 'vehicle_approach.dart';
 /// T233(사용자 결정 2026-12-12): 검출 상자로 **가까운 장애물만** 진동으로 알린다.
 /// 플러그인에 의존하지 않는 순수 로직이라 단위 테스트로 판정을 고정한다.
 /// 사용자 결정 2026-12-24: AGPL-3.0인 yolo11n 10종 모델을 뺐다. 상자는 차량 모델
-/// (YOLOX-tiny, `vehicle_detector.dart`)에서 오고([obstacleBoxesOf]) 지금은 **사람만**
-/// 알린다. 볼라드는 새 모델이 나올 때까지 나오지 않는다(판정 코드는 그대로 둔다).
+/// (YOLOX-tiny, `vehicle_detector.dart`)에서 온다([obstacleBoxesOf]).
+/// T251(2026-12-25): 볼라드·라바콘·차선규제봉·돌 등을 한 종류 "낮은 장애물"([obsLow])로 찾는
+/// 머리를 그 모델에 붙여 다시 알린다.
 
-/// 장애물 종류 순서(뺀 모델의 출력 순서를 이름표로 계속 쓴다).
+/// 장애물 종류 순서(뺀 모델의 출력 순서를 이름표로 계속 쓴다. 볼라드 자리는 T251부터 낮은 장애물).
 const obstacleClassNames = [
-  'kickboard', 'bollard', 'cone', 'car', 'person', //
+  'kickboard', 'obstacle', 'cone', 'car', 'person', //
   'bicycle', 'motorcycle', 'pole', 'sign', 'other',
 ];
 const obsKickboard = 0;
-const obsBollard = 1;
+const obsLow = 1;
 const obsCone = 2;
 const obsCar = 3;
 const obsPerson = 4;
@@ -49,7 +50,8 @@ double obstacleIoU(ObstacleBox a, ObstacleBox b) {
 
 /// 사용자 추가 요청(2026-12-12): 시험할 때 화면에 그리는 종류와 점수 기준(개발용 표시).
 /// 아래 근거 수치는 뺀 yolo11n 모델의 것이다 — YOLOX로는 다시 재지 않았다(2026-12-24).
-/// 킥보드·콘·볼라드는 YOLOX에 없는 종류라 지금은 나오지 않는다.
+/// 킥보드·콘은 따로 나오지 않는다. 낮은 장애물은 0.5부터 그리고 [ObstacleAlerter.lowScore]부터
+/// 진동한다 — 녹화에서 기준을 다시 잡을 수 있게.
 /// 차·사람·볼라드 0.5 = 경고 기준과 같음(1회차 검증 정밀도 볼라드 1.00·사람 0.91, 차 0.70 —
 /// `train/obstacle_t230/eval_r1_last.json` conf0.5, 앱과 같은 416 정사각 입력으로 다시 재도 같음).
 /// 킥보드 0.25 = ultralytics predict 기본값. 검증 사진 66장에서 킥보드 점수가 0.011을 넘은 적이
@@ -57,7 +59,7 @@ double obstacleIoU(ObstacleBox a, ObstacleBox b) {
 const obstacleDrawScore = {
   obsCar: 0.5,
   obsPerson: 0.5,
-  obsBollard: 0.5,
+  obsLow: 0.5,
   obsKickboard: 0.25,
   // T234(12/13 실기기 "자전거·오토바이·라바콘이 안 보인다"): 모델은 잡는데 안 그렸다 — 시험
   // 사진 672장에 1회차 모델을 다시 돌리면 오토바이 54장·자전거 48장·콘 10장에서 잡힘
@@ -69,8 +71,8 @@ const obstacleDrawScore = {
 };
 
 /// 차량 모델(COCO80)의 상자를 장애물 상자로 바꾼다. [obstacleDrawScore] 미만은 버린다.
-List<ObstacleBox> obstacleBoxesOf(
-    List<VehicleBox> vehicles, List<VehicleBox> people) {
+List<ObstacleBox> obstacleBoxesOf(List<VehicleBox> vehicles,
+    List<VehicleBox> people, List<VehicleBox> obstacles) {
   final out = <ObstacleBox>[];
   void add(int cls, VehicleBox b) {
     if (b.score < obstacleDrawScore[cls]!) return;
@@ -79,6 +81,9 @@ List<ObstacleBox> obstacleBoxesOf(
 
   for (final p in people) {
     add(obsPerson, p);
+  }
+  for (final o in obstacles) {
+    add(obsLow, o);
   }
   for (final v in vehicles) {
     final kind = v.kind;
@@ -142,11 +147,16 @@ class ObstacleAlerter {
   ({ObstacleAlert alert, double offM})? passed;
 
   /// 경고 종류(사용자 결정 2026-12-12). 차는 T232 차량 접근 경고가 맡는다.
-  static const alertClasses = {obsBollard, obsPerson};
+  static const alertClasses = {obsLow, obsPerson};
 
   /// 1회차 검증(`eval_r1_last.json` conf0.5): 정밀도 볼라드 1.00(11/11)·사람 0.91(10/11).
   /// 0.4로 내리면 볼라드 0.92·사람 0.92, 0.6은 재현율만 줄어 0.5에서 시작한다.
   static const alertScore = 0.5;
+
+  /// T251: 낮은 장애물의 점수 기준. 12/14·12/24 저장 사진 2,217장에서 0.5면 거짓 10번(일행 다리·
+  /// 그림자 등), 0.75면 1번이고 볼라드·콘은 39→38번(`train/obstacle_t251/check/report.md`).
+  /// 그 사진들로 고른 시작값 — 실기기로 조정.
+  static const lowScore = 0.75;
 
   /// 가까움: 상자 높이가 화면 세로의 이 비율 이상. 추정값 — 세로 화면 시야(약 90°, 추정)에서
   /// 사람(1.7 m)은 약 3 m, 볼라드(0.8 m)는 약 1.5 m 안쪽에 해당. 실기기로 조정.
@@ -197,7 +207,8 @@ class ObstacleAlerter {
     final stillFrom = _stillSince?.subtract(cooldown);
     ObstacleAlert? best;
     for (final b in boxes) {
-      if (!alertClasses.contains(b.cls) || b.score < alertScore) continue;
+      if (!alertClasses.contains(b.cls)) continue;
+      if (b.score < (b.cls == obsLow ? lowScore : alertScore)) continue;
       if (!isNear(b) || isOwnShadow(b)) continue;
       final side = sideOf(b.cx);
       final last = _lastAlert['${b.cls}/$side'];

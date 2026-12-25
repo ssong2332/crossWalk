@@ -330,6 +330,8 @@ class AppStrings {
   // rather than hidden — this app's primary users are blind, and being able
   // to say which build is installed is what makes support possible.
   final String settingsBuildLabel;
+  // T251: AI-Hub 이용 조건 — 이 자료로 배운 모델을 쓰면 출처를 밝힌다.
+  final String settingsDataCredit;
 
   const AppStrings._({
     required this.initializing,
@@ -493,6 +495,7 @@ class AppStrings {
     required this.settingsVibrationWeakLabel,
     required this.settingsVibrationStrongLabel,
     required this.settingsBuildLabel,
+    required this.settingsDataCredit,
   });
 
   static const AppStrings _ko = AppStrings._(
@@ -583,7 +586,8 @@ class AppStrings {
     settingsVehicleAlertNote: '횡단보도를 인식한 뒤(벗어나고 10초까지) 다가오는 차·오토바이·'
         '자전거를 시계 방향으로 알려줍니다.',
     settingsObstacleAlertLabel: '장애물 진동 알림',
-    settingsObstacleAlertNote: '걷는 동안 가까운 사람을 진동으로 알려줍니다(음성 없음).',
+    settingsObstacleAlertNote: '걷는 동안 앞길의 가까운 사람과 볼라드·라바콘 같은 낮은 장애물을 '
+        '진동으로 알려줍니다(음성 없음). 놓칠 수 있습니다.',
     settingsExperimentalSectionHeader: '실험 기능',
     settingsSurfaceGuidanceLabel: '노면 안내 (실험)',
     settingsSurfaceGuidanceNote: '점자블록·차도를 음성으로 알려줍니다. '
@@ -694,6 +698,8 @@ class AppStrings {
     settingsVibrationWeakLabel: '약하게',
     settingsVibrationStrongLabel: '강하게',
     settingsBuildLabel: '빌드',
+    settingsDataCredit: '장애물 인식 학습 자료: AI-Hub "인도보행 영상" '
+        '(한국지능정보사회진흥원)',
   );
 
   static const AppStrings _en = AppStrings._(
@@ -790,8 +796,8 @@ class AppStrings {
         'leaving it), announces approaching cars, motorcycles and bicycles by '
         'clock direction.',
     settingsObstacleAlertLabel: 'Obstacle vibration alerts',
-    settingsObstacleAlertNote: 'While walking, vibrates for a nearby person '
-        '(no voice).',
+    settingsObstacleAlertNote: 'While walking, vibrates for a nearby person or low '
+        'obstacle (bollard, traffic cone) in your path (no voice). It can miss some.',
     settingsExperimentalSectionHeader: 'Experimental',
     settingsSurfaceGuidanceLabel: 'Surface guidance (experimental)',
     settingsSurfaceGuidanceNote: 'Announces guide blocks and roads. '
@@ -915,6 +921,8 @@ class AppStrings {
     settingsVibrationWeakLabel: 'Weaker',
     settingsVibrationStrongLabel: 'Stronger',
     settingsBuildLabel: 'Build',
+    settingsDataCredit: 'Obstacle model training data: AI-Hub "Sidewalk walking '
+        'video" (National Information Society Agency, Korea)',
   );
 
   factory AppStrings.of(AppLanguage language) =>

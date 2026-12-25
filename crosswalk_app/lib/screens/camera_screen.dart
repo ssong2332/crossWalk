@@ -155,7 +155,7 @@ class _CameraScreenState extends State<CameraScreen>
   final VehicleMode _vehicleMode = VehicleMode();
   bool _vehicleAlertEnabled = true;
   int _vehicleFrameCount = 0;
-  // T233: 가까운 사람 진동. 설정 "장애물 진동 알림"(기본 켬). 상자는 차량 검출과 같이 쓴다.
+  // T233: 가까운 사람·낮은 장애물 진동. 설정 "장애물 진동 알림"(기본 켬). 상자는 차량 검출과 같이 쓴다.
   final ObstacleAlerter _obstacleAlerter = ObstacleAlerter();
   final ObstacleSummary _obstacleSummary = ObstacleSummary();
   bool _obstacleAlertEnabled = true;
@@ -960,11 +960,11 @@ class _CameraScreenState extends State<CameraScreen>
     if (mounted) setState(() => _obstacleAlertEnabled = enabled);
   }
 
-  /// T233: 가까운 사람이면 진동(걷는 내내, 횡단보도 상태와 무관).
+  /// T233: 가까운 사람·낮은 장애물이면 진동(걷는 내내, 횡단보도 상태와 무관).
   /// 상자는 [_updateVehicle]의 검출 결과를 같이 쓴다(모델을 따로 돌리지 않음).
   void _handleObstacles(VehicleDetection d, DateTime now,
       {required bool quiet}) {
-    final boxes = obstacleBoxesOf(d.boxes, d.people);
+    final boxes = obstacleBoxesOf(d.boxes, d.people, d.obstacles);
     _obstacleBoxes.value = boxes;
     final summary = _obstacleSummary.add(d.totalMs, d.infMs, d.preMs, now);
     if (summary != null) EventLog.instance.log('obs.inf', summary);

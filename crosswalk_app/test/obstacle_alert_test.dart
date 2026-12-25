@@ -24,24 +24,25 @@ void main() {
     test('사람·차(승용·버스·트럭)·오토바이·자전거를 옮기고 좌표·점수는 그대로', () {
       final b = obstacleBoxesOf(
           [v(2, 0.9), v(5, 0.8), v(7, 0.7), v(3, 0.6), v(1, 0.55)],
-          [v(VehicleDetector.personCls, 0.95)]);
+          [v(VehicleDetector.personCls, 0.95)], [v(0, 0.5)]);
       expect([for (final x in b) x.cls],
-          [obsPerson, obsCar, obsCar, obsCar, obsMotorcycle, obsBicycle]);
+          [obsPerson, obsLow, obsCar, obsCar, obsCar, obsMotorcycle, obsBicycle]);
       expect(b.first.score, 0.95);
       expect([b.first.x0, b.first.y0, b.first.x1, b.first.y1],
           [0.1, 0.2, 0.3, 0.9]);
     });
 
     test('기준(0.5) 미만은 버린다', () {
-      expect(obstacleBoxesOf([v(2, 0.45)], [v(0, 0.49)]), isEmpty);
+      expect(
+          obstacleBoxesOf([v(2, 0.45)], [v(0, 0.49)], [v(0, 0.49)]), isEmpty);
     });
 
     test('가까운 사람은 진동 대상, 가까운 차만 있으면 아님', () {
       final now = DateTime(2026, 12, 24);
-      expect(ObstacleAlerter().pick(obstacleBoxesOf([], [v(0, 0.9)]), now)!.cls,
+      expect(ObstacleAlerter().pick(obstacleBoxesOf([], [v(0, 0.9)], []), now)!.cls,
           obsPerson);
       expect(
-          ObstacleAlerter().pick(obstacleBoxesOf([v(2, 0.9)], []), now), isNull);
+          ObstacleAlerter().pick(obstacleBoxesOf([v(2, 0.9)], [], []), now), isNull);
     });
   });
 
@@ -57,12 +58,13 @@ void main() {
           isFalse); // 작다
     });
 
-    test('볼라드·사람만, 점수 0.5 이상만 — 차는 가까워도 알리지 않음', () {
+    test('사람 0.5·낮은 장애물 0.75(T251) 이상만 — 차는 가까워도 알리지 않음', () {
       final a = ObstacleAlerter();
       expect(a.pick([box(obsCar, 0.9, 0.3, 0.5, 0.7, 0.95)], t0), isNull);
       expect(a.pick([box(obsPerson, 0.49, 0.3, 0.5, 0.7, 0.95)], t0), isNull);
-      final got = a.pick([box(obsBollard, 0.6, 0.0, 0.6, 0.2, 0.95)], t0)!;
-      expect(got.cls, obsBollard);
+      expect(a.pick([box(obsLow, 0.74, 0.0, 0.6, 0.2, 0.95)], t0), isNull);
+      final got = a.pick([box(obsLow, 0.75, 0.0, 0.6, 0.2, 0.95)], t0)!;
+      expect(got.cls, obsLow);
       expect(got.side, 'left');
     });
 
@@ -79,7 +81,7 @@ void main() {
       // 키가 작아도 발이 화면 안에 보이면(어린이·앉은 사람) 알린다.
       expect(a.pick([box(obsPerson, 0.9, 0.4, 0.6, 0.6, 0.96)], t0), isNotNull);
       // 볼라드는 원래 낮고 맨 아래에 닿을 수 있다 — 그대로 알린다.
-      expect(a.pick([box(obsBollard, 0.9, 0.4, 0.6, 0.6, 1.0)], t0), isNotNull);
+      expect(a.pick([box(obsLow, 0.9, 0.4, 0.6, 0.6, 1.0)], t0), isNotNull);
     });
 
     // 폰을 [deg]도 숙이고 똑바로 든 자세.
@@ -90,9 +92,9 @@ void main() {
 
     test('T252 옆 거리: 가운데는 0, 좌우 대칭, 옆으로 갈수록 커짐', () {
       final up = tilt(20);
-      expect(sideOffsetM(box(obsBollard, 1, 0.45, 0.6, 0.55, 0.9), up), 0);
-      final r = sideOffsetM(box(obsBollard, 1, 0.85, 0.6, 0.95, 0.9), up)!;
-      final l = sideOffsetM(box(obsBollard, 1, 0.05, 0.6, 0.15, 0.9), up)!;
+      expect(sideOffsetM(box(obsLow, 1, 0.45, 0.6, 0.55, 0.9), up), 0);
+      final r = sideOffsetM(box(obsLow, 1, 0.85, 0.6, 0.95, 0.9), up)!;
+      final l = sideOffsetM(box(obsLow, 1, 0.05, 0.6, 0.15, 0.9), up)!;
       expect(r, greaterThan(0));
       expect(l, closeTo(-r, 1e-9));
       // 분석 스크립트(train/path_t252/rule.py)와 같은 값.
@@ -100,18 +102,18 @@ void main() {
       // 폰이 옆으로 기울어도 바닥의 같은 쪽을 가리킨다(부호가 뒤집히지 않음).
       const roll = 0.1;
       expect(
-          sideOffsetM(box(obsBollard, 1, 0.85, 0.6, 0.95, 0.9),
+          sideOffsetM(box(obsLow, 1, 0.85, 0.6, 0.95, 0.9),
               (x: roll, y: math.sqrt(1 - roll * roll - 0.1), z: math.sqrt(0.1)))!,
           greaterThan(0));
       // 눕혔으면 모름.
-      expect(sideOffsetM(box(obsBollard, 1, 0.85, 0.6, 0.95, 0.9), tilt(80)),
+      expect(sideOffsetM(box(obsLow, 1, 0.85, 0.6, 0.95, 0.9), tilt(80)),
           isNull);
     });
 
     test('T252 앞길에 있는 것만 알리고 옆으로 지나칠 것은 passed에 남긴다', () {
       final a = ObstacleAlerter();
-      final side = box(obsBollard, 0.9, 0.85, 0.5, 0.95, 0.9);
-      final ahead = box(obsBollard, 0.9, 0.45, 0.6, 0.55, 0.9);
+      final side = box(obsLow, 0.9, 0.85, 0.5, 0.95, 0.9);
+      final ahead = box(obsLow, 0.9, 0.45, 0.6, 0.55, 0.9);
       expect(a.pick([side], t0, up: tilt(20)), isNull);
       expect(a.passed!.alert.side, 'right');
       // 옆 것이 더 커도 앞의 것을 알린다.
@@ -124,7 +126,7 @@ void main() {
     test('여럿이면 가장 큰 것, 쪽은 가로 3등분', () {
       final a = ObstacleAlerter();
       final got = a.pick([
-        box(obsBollard, 0.9, 0.0, 0.7, 0.2, 0.98),
+        box(obsLow, 0.9, 0.0, 0.7, 0.2, 0.98),
         box(obsPerson, 0.9, 0.7, 0.3, 0.95, 0.98),
       ], t0)!;
       expect(got.cls, obsPerson);
@@ -139,21 +141,21 @@ void main() {
       expect(a.pick([p], t1), isNull);
       expect(a.pick([box(obsPerson, 0.9, 0.0, 0.5, 0.2, 0.95)], t1)!.side,
           'left');
-      expect(a.pick([box(obsBollard, 0.9, 0.4, 0.5, 0.6, 0.95)], t1)!.cls,
-          obsBollard);
+      expect(a.pick([box(obsLow, 0.9, 0.4, 0.5, 0.6, 0.95)], t1)!.cls,
+          obsLow);
       expect(a.pick([p], t0.add(ObstacleAlerter.cooldown)), isNotNull);
     });
 
     test('T234 서 있는 동안은 같은 종류·같은 쪽을 한 번만, 다시 걸으면 4초 쿨다운', () {
       final a = ObstacleAlerter();
-      final b = box(obsBollard, 0.9, 0.4, 0.5, 0.6, 0.95); // front
+      final b = box(obsLow, 0.9, 0.4, 0.5, 0.6, 0.95); // front
       a.commit(a.pick([b], t0, still: true)!, t0);
       for (var s = 4; s <= 60; s += 4) {
         expect(a.pick([b], t0.add(Duration(seconds: s)), still: true), isNull);
       }
       // 다른 쪽은 서 있어도 알린다.
       expect(
-          a.pick([box(obsBollard, 0.9, 0.0, 0.5, 0.2, 0.95)],
+          a.pick([box(obsLow, 0.9, 0.0, 0.5, 0.2, 0.95)],
               t0.add(const Duration(seconds: 61)), still: true),
           isNotNull);
       expect(a.pick([b], t0.add(const Duration(seconds: 62))), isNotNull);
@@ -161,7 +163,7 @@ void main() {
 
     test('T234 걷다가 알린 직후 서면 그것도 이미 알린 것으로 본다', () {
       final a = ObstacleAlerter();
-      final b = box(obsBollard, 0.9, 0.4, 0.5, 0.6, 0.95);
+      final b = box(obsLow, 0.9, 0.4, 0.5, 0.6, 0.95);
       a.commit(a.pick([b], t0)!, t0);
       final t1 = t0.add(const Duration(seconds: 2));
       expect(a.pick([b], t1, still: true), isNull);
