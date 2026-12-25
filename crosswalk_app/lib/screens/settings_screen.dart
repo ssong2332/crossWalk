@@ -934,6 +934,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
           const SizedBox(height: 24),
           _buildBuildIdentifier(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(_strings.settingsDataCredit,
+                style: const TextStyle(color: Colors.white70, fontSize: 16)),
+          ),
           const SizedBox(height: 24),
         ],
       ),
