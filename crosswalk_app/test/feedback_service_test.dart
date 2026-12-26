@@ -65,10 +65,10 @@ class _FakeTimer implements Timer {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const leftMild = '2시 방향으로 가세요';
-  const leftSevere = '즉시 3시 방향으로 가세요';
-  const rightMild = '10시 방향으로 가세요';
-  const rightSevere = '즉시 9시 방향으로 가세요';
+  const leftMild = '2시 쪽으로';
+  const leftSevere = '즉시 3시 쪽으로';
+  const rightMild = '10시 쪽으로';
+  const rightSevere = '즉시 9시 쪽으로';
   // T84: decideMessage(class, angleDegrees, now)의 두 번째 인자는 각도
   // 모델의 보정 각도(도)다. |각도| >= FeedbackService.severeAngleDegrees(25)
   // 이면 심함. 아래 두 상수로 강도와 무관한 기존 쿨다운/전이 테스트를
@@ -317,18 +317,18 @@ void main() {
     test('returns the exact left-deviation Korean messages (mild/severe)', () {
       expect(
         FeedbackService().decideMessage('left', mild, DateTime(2026, 1, 1)),
-        '2시 방향으로 가세요',
+        '2시 쪽으로',
       );
       expect(
         FeedbackService().decideMessage('left', severe, DateTime(2026, 1, 1)),
-        '즉시 3시 방향으로 가세요',
+        '즉시 3시 쪽으로',
       );
     });
 
     test('returns the exact right-deviation Korean messages (mild/severe)', () {
       expect(
         FeedbackService().decideMessage('right', mild, DateTime(2026, 1, 1)),
-        '10시 방향으로 가세요',
+        '10시 쪽으로',
       );
       expect(
         FeedbackService().decideMessage('right', severe, DateTime(2026, 1, 1)),
@@ -401,7 +401,7 @@ void main() {
         final s = FeedbackService();
         expect(
           s.decidePhaseMessage(crossing, 'crossed', t0),
-          '횡단보도를 건넜습니다.',
+          '다 건넜어요.',
           reason: '$crossing -> crossed',
         );
       }
@@ -437,7 +437,7 @@ void main() {
         final s = FeedbackService()..noteHoldReleasedByGround(t0);
         expect(s.decidePhaseMessage(prev, 'crossed',
                 t0.add(const Duration(seconds: 3))),
-            '횡단보도를 건넜습니다.', reason: '$prev -> crossed');
+            '다 건넜어요.', reason: '$prev -> crossed');
       }
       expect(FeedbackService.groundReleaseCrossedWindow,
           const Duration(seconds: 5));
@@ -451,7 +451,7 @@ void main() {
 
       final once = FeedbackService()..noteHoldReleasedByGround(t0);
       expect(once.decidePhaseMessage('none', 'crossed',
-              t0.add(const Duration(seconds: 1))), '횡단보도를 건넜습니다.');
+              t0.add(const Duration(seconds: 1))), '다 건넜어요.');
       expect(once.decidePhaseMessage('none', 'crossed',
               t0.add(const Duration(seconds: 9))), isNull,
           reason: '3초 재쿨다운이 지나도 창은 이미 비었다');
@@ -541,7 +541,7 @@ void main() {
         () {
       final t0 = DateTime(2026, 1, 1, 12, 0, 0);
       final s = FeedbackService()..noteHoldReleasedByGround(t0, crossed: true);
-      expect(s.decidePhaseMessage('front', 'none', t0), '횡단보도를 건넜습니다.');
+      expect(s.decidePhaseMessage('front', 'none', t0), '다 건넜어요.');
       expect(
           s.decidePhaseMessage(
               'none', 'front', t0.add(const Duration(milliseconds: 875))),
@@ -661,10 +661,10 @@ void main() {
       final t0 = DateTime(2026, 1, 1, 12, 0, 0);
 
       final fromLeft = FeedbackService();
-      expect(fromLeft.decideRecoveryMessage('left', 'front', t0), '직진하세요');
+      expect(fromLeft.decideRecoveryMessage('left', 'front', t0), '방향 맞아요');
 
       final fromRight = FeedbackService();
-      expect(fromRight.decideRecoveryMessage('right', 'front', t0), '직진하세요');
+      expect(fromRight.decideRecoveryMessage('right', 'front', t0), '방향 맞아요');
     });
 
     test('처음부터 front였다면 발화하지 않는다', () {
@@ -861,9 +861,9 @@ void main() {
 
     test('끝이면 끝 전용 문구(B안)를 낸다', () {
       expect(FeedbackService().decideMessage('left', 20, t0, atEdge: true),
-          '3시 방향으로 가세요. 가장자리입니다');
+          '3시 쪽으로, 가장자리');
       expect(FeedbackService().decideMessage('right', -20, t0, atEdge: true),
-          '9시 방향으로 가세요. 가장자리입니다');
+          '9시 쪽으로, 가장자리');
     });
 
     test('끝이 아니면 기존 문구 그대로', () {
@@ -879,7 +879,7 @@ void main() {
       expect(
         service.decideMessage('left', 35, t0.add(const Duration(seconds: 1)),
             atEdge: true),
-        '3시 방향으로 가세요. 가장자리입니다',
+        '3시 쪽으로, 가장자리',
       );
       // 끝이 유지되면 쿨다운이 다시 걸린다.
       expect(
@@ -907,7 +907,7 @@ void main() {
         service.decideEdgeTurnedMessage(
             'front', t0.add(const Duration(seconds: 1)),
             atEdge: true, edgeSteerClass: 'left'),
-        '왼쪽 끝입니다',
+        '위치는 왼쪽 끝',
       );
       // 머무는 동안은 반복하지 않는다(쿨다운이 지나도).
       expect(
@@ -922,7 +922,7 @@ void main() {
       expect(
           FeedbackService().decideEdgeTurnedMessage('front', t0,
               atEdge: true, edgeSteerClass: 'right'),
-          '오른쪽 끝입니다');
+          '위치는 오른쪽 끝');
       expect(
           FeedbackService().decideEdgeTurnedMessage('front', t0,
               atEdge: true, edgeSteerClass: null),
@@ -942,7 +942,7 @@ void main() {
       expect(
           service.decideEdgeTurnedMessage('front', t0,
               atEdge: true, edgeSteerClass: 'left'),
-          '왼쪽 끝입니다');
+          '위치는 왼쪽 끝');
       service.decideEdgeTurnedMessage(
           'left', t0.add(const Duration(seconds: 1)),
           atEdge: true, edgeSteerClass: 'left');
@@ -959,7 +959,7 @@ void main() {
         service.decideEdgeTurnedMessage(
             'front', t0.add(const Duration(seconds: 6)),
             atEdge: true, edgeSteerClass: 'left'),
-        '왼쪽 끝입니다',
+        '위치는 왼쪽 끝',
       );
     });
   });
@@ -975,6 +975,16 @@ void main() {
     // 경고는 짧게 빠르게 3번, 긴급은 길게 3번.
     expect([for (var i = 1; i < warn.length; i += 2) warn[i]], [120, 120, 120]);
     expect([for (var i = 1; i < urgent.length; i += 2) urgent[i]], [450, 450, 450]);
+  });
+
+  // T255: 말이 없는 장애물 진동이 오토바이·길 안내와 같아 구별이 안 됐다(12/26).
+  test('T255: 진동 모양이 서로 다르고, 가장자리 빠른 상승 문장은 보통 문장과 다르다', () {
+    expect(Urgency.values.map((u) => urgencyPattern(u).join(',')).toSet(),
+        hasLength(Urgency.values.length));
+    final s = AppStrings.of(AppLanguage.ko);
+    // 같으면 AudioPolicy가 same_p0로 버린다.
+    expect(s.leftEdgeRapidMessage, isNot(s.leftEdgeMessage));
+    expect(s.rightEdgeRapidMessage, isNot(s.rightEdgeMessage));
   });
 
   // T236(Astra R4): 12/14 긴급 진동 58번 중 26번이 다른 진동에 덮였다.
@@ -1348,14 +1358,14 @@ void main() {
 
     test('하나면 그 문구', () {
       expect(FeedbackService.cautionMessage([CautionEvent.manholeGrating], s), '발밑 주의');
-      expect(FeedbackService.cautionMessage([CautionEvent.treeZone], s), '가로수');
+      expect(FeedbackService.cautionMessage([CautionEvent.treeZone], s), '가로수 주의');
     });
 
     test('같은 판정에서 둘 다면 C1 -> C2 차례로 한 문장 (C8)', () {
       expect(
           FeedbackService.cautionMessage(
               [CautionEvent.treeZone, CautionEvent.manholeGrating], s),
-          '발밑 주의. 가로수');
+          '발밑 주의. 가로수 주의');
     });
 
     test('없으면 null', () {
@@ -1757,7 +1767,7 @@ void main() {
     test('음성 판정은 그대로 — 직진 판정 순간 회복 안내를 보류한다', () async {
       await alertAt(0, 'left', angle: 40);
       await alertAt(250, 'front', angle: 0);
-      expect(lines('say.defer').map((m) => m['text']), contains('직진하세요'));
+      expect(lines('say.defer').map((m) => m['text']), contains('방향 맞아요'));
       expect(s.isSevere, isFalse, reason: '화면 단계는 판정 그대로');
     });
 
@@ -1813,7 +1823,7 @@ void main() {
       expect(reenter(s, 40000, 'left'), isNull);
       final c = stillEdgeCancels();
       expect(c, hasLength(3));
-      expect(c.first['text'], '왼쪽 끝입니다');
+      expect(c.first['text'], '위치는 왼쪽 끝');
     });
 
     test('T207: 서 있는 동안 반대쪽 끝으로 바뀌어도 말하지 않는다', () {
@@ -1832,10 +1842,10 @@ void main() {
       expect(reenter(s, 30000, 'left'), isNull);
       walk(s, 30066, 34000);
       expect(s.isStillAt(at(34000)), isFalse);
-      expect(reenter(s, 34000, 'left'), '왼쪽 끝입니다');
+      expect(reenter(s, 34000, 'left'), '위치는 왼쪽 끝');
       // 걷는 중에는 3초 쿨다운만(종전과 같다).
       walk(s, 34066, 38000);
-      expect(reenter(s, 38000, 'left'), '왼쪽 끝입니다');
+      expect(reenter(s, 38000, 'left'), '위치는 왼쪽 끝');
       expect(stillEdgeCancels(), hasLength(1));
     });
 
@@ -1850,14 +1860,14 @@ void main() {
       expect(
           s.decideEdgeTurnedMessage('front', at(34000),
               atEdge: true, edgeSteerClass: 'left'),
-          '왼쪽 끝입니다');
+          '위치는 왼쪽 끝');
     });
 
     test('T207: 걷는 중엔 말하고 정지 뒤에는 말하지 않는다', () {
       EventLog.instance.clearForTest();
       final s = FeedbackService();
       walk(s, 0, 2000);
-      expect(reenter(s, 2000, 'left'), '왼쪽 끝입니다');
+      expect(reenter(s, 2000, 'left'), '위치는 왼쪽 끝');
       stand(s, 2066, 30000);
       expect(s.isStillAt(at(30000)), isTrue);
       expect(reenter(s, 30000, 'left'), isNull);
@@ -1867,15 +1877,15 @@ void main() {
   });
 
   // T183(사용자 승인 G4·G3, 2026-11-10): 서 있을 때 '가장자리입니다' 같은 쪽 1번,
-  // '직진하세요' 생략. 걷는 중은 종전과 같다.
+  // '방향 맞아요' 생략. 걷는 중은 종전과 같다.
   group('T183 서 있을 때 가장자리·직진 음성', () {
     final base = DateTime(2026, 11, 10, 19, 34, 40);
     DateTime at(int ms) => base.add(Duration(milliseconds: ms));
-    const rightEdge = '9시 방향으로 가세요. 가장자리입니다';
-    const leftEdge = '3시 방향으로 가세요. 가장자리입니다';
-    const leftMild = '2시 방향으로 가세요';
-    const rightMild = '10시 방향으로 가세요';
-    const straight = '직진하세요';
+    const rightEdge = '9시 쪽으로, 가장자리';
+    const leftEdge = '3시 쪽으로, 가장자리';
+    const leftMild = '2시 쪽으로';
+    const rightMild = '10시 쪽으로';
+    const straight = '방향 맞아요';
 
     void stand(FeedbackService s, int fromMs, int toMs) {
       for (var ms = fromMs; ms <= toMs; ms += 66) {
@@ -2146,7 +2156,7 @@ void main() {
       expect(s.lastReleaseWalk, const Duration(seconds: 9));
       expect(s.lastReleaseStillRatio, 0.0);
       expect(s.decidePhaseMessage('front', 'none', at(0)),
-          '횡단보도를 건넜습니다.');
+          '다 건넜어요.');
     });
 
     test('발밑 인도 해제: T140 조건(위 6초)이 아니면 걸은 시간과 무관하게 침묵', () {
@@ -2176,7 +2186,7 @@ void main() {
       final s = FeedbackService();
       await s.alert('none', 0.9);
       // '건넜습니다' 재생 중, '앞에 횡단보도'가 대기(10/29 16:19:56, 줄 5296).
-      s.audioPolicy.markStarted(FeedbackPriority.p1, message: '횡단보도를 건넜습니다.');
+      s.audioPolicy.markStarted(FeedbackPriority.p1, message: '다 건넜어요.');
       expect(
           s.audioPolicy
               .putPending(FeedbackPriority.p1, '앞에 횡단보도', DateTime.now()),
@@ -2199,16 +2209,16 @@ void main() {
       // T187: 대기 중인 '건넜습니다'는 이제 진입이 지운다 — 이 테스트는 그와 무관한
       // 다른 안내(멈춤 블록)로 'T157 B는 앞에 횡단보도만 지운다'를 확인한다.
       s.audioPolicy
-          .putPending(FeedbackPriority.p1, '멈춤 블록입니다', DateTime.now());
+          .putPending(FeedbackPriority.p1, '멈춤 블록', DateTime.now());
       await s.alert('front', 0.9, angleDegrees: 0);
-      expect(s.audioPolicy.pendingMessage, '멈춤 블록입니다');
+      expect(s.audioPolicy.pendingMessage, '멈춤 블록');
       expect(lines('say.cancel'), isEmpty);
       await s.dispose();
     });
   });
 
   group('T187 대기 중인 건넜습니다를 새 횡단이 지움', () {
-    const crossed = '횡단보도를 건넜습니다.';
+    const crossed = '다 건넜어요.';
     const approach = '앞에 횡단보도';
     const entry = '횡단보도 진입.';
 
@@ -2217,10 +2227,10 @@ void main() {
         .where((m) => m['ev'] == ev)
         .toList();
 
-    /// 방금 P0(예: '차도입니다')가 끝났다 — 최소 간격(1.5초) 안이라 P1은 gap_p1로 대기.
+    /// 방금 P0(예: '차도 주의')가 끝났다 — 최소 간격(1.5초) 안이라 P1은 gap_p1로 대기.
     void p0JustEnded(FeedbackService s) {
       final now = DateTime.now();
-      s.audioPolicy.markStarted(FeedbackPriority.p0, message: '차도입니다');
+      s.audioPolicy.markStarted(FeedbackPriority.p0, message: '차도 주의');
       s.audioPolicy.markFinished(FeedbackPriority.p0,
           now.subtract(const Duration(seconds: 1)), now);
     }
@@ -2245,7 +2255,7 @@ void main() {
           allOf(containsPair('text', crossed), containsPair('act', 'queue'),
               containsPair('why', 'gap_p1')));
       await s.alert('none', 0.9);
-      // 그사이 다시 P0가 재생·종료(17:54:51.37 '차도입니다') — 아직 대기 중.
+      // 그사이 다시 P0가 재생·종료(17:54:51.37 '차도 주의') — 아직 대기 중.
       p0JustEnded(s);
       expect(s.audioPolicy.pendingMessage, crossed);
       // none -> approach (17:54:53.06): 종전에는 slot_full로 버려졌다.
@@ -2281,7 +2291,7 @@ void main() {
       addTearDown(s.dispose);
       await s.alert('none', 0.9);
       // P0 재생 중이라 P1은 대기(wait_p0).
-      s.audioPolicy.markStarted(FeedbackPriority.p0, message: '차도입니다');
+      s.audioPolicy.markStarted(FeedbackPriority.p0, message: '차도 주의');
       s.audioPolicy.putPending(FeedbackPriority.p1, crossed, DateTime.now());
       await s.alert('approach', 0.9);
       expect(s.audioPolicy.pendingMessage, approach);
@@ -2324,8 +2334,8 @@ void main() {
   });
 
   group('T237 건넌 직후 꺾기 안내를 건넜습니다와 합침', () {
-    const crossed = '횡단보도를 건넜습니다.';
-    const turn = '9시 방향으로 도세요';
+    const crossed = '다 건넜어요.';
+    const turn = '경로는 9시 방향';
 
     List<Map<String, dynamic>> lines(String ev) => EventLog.instance.earlyLines
         .map((l) => jsonDecode(l) as Map<String, dynamic>)
@@ -2337,7 +2347,7 @@ void main() {
       final s = FeedbackService();
       addTearDown(s.dispose);
       await s.alert('none', 0.9);
-      s.audioPolicy.markStarted(FeedbackPriority.p0, message: '10시 방향으로 가세요');
+      s.audioPolicy.markStarted(FeedbackPriority.p0, message: '10시 쪽으로');
       s.audioPolicy.putPending(FeedbackPriority.p1, crossed, DateTime.now());
       await s.announceRoute(turn);
       expect(s.audioPolicy.pendingMessage, '$crossed $turn');
@@ -2351,7 +2361,7 @@ void main() {
       final s = FeedbackService();
       addTearDown(s.dispose);
       await s.alert('none', 0.9);
-      s.audioPolicy.markStarted(FeedbackPriority.p0, message: '10시 방향으로 가세요');
+      s.audioPolicy.markStarted(FeedbackPriority.p0, message: '10시 쪽으로');
       s.audioPolicy.putPending(FeedbackPriority.p1, '앞에 횡단보도', DateTime.now());
       await s.announceRoute(turn);
       expect(s.audioPolicy.pendingMessage, '앞에 횡단보도');
@@ -2377,7 +2387,7 @@ void main() {
   });
 
   group('T241 꺾기 안내 전달', () {
-    const turn = '9시 방향으로 도세요';
+    const turn = '경로는 9시 방향';
     const channel = MethodChannel('flutter_tts');
     final spoken = <String>[];
     var fail = 0;
@@ -2429,12 +2439,12 @@ void main() {
       final s = FeedbackService();
       addTearDown(s.dispose);
       s.audioPolicy.putPending(
-          FeedbackPriority.p1, '횡단보도를 건넜습니다.', DateTime.now());
-      s.announceTurn(turn, () => '10시 방향으로 도세요', ({required again}) {});
-      expect(s.audioPolicy.pendingMessage, '횡단보도를 건넜습니다.');
+          FeedbackPriority.p1, '다 건넜어요.', DateTime.now());
+      s.announceTurn(turn, () => '경로는 10시 방향', ({required again}) {});
+      expect(s.audioPolicy.pendingMessage, '다 건넜어요.');
       s.audioPolicy.clearPending();
       await Future<void>.delayed(const Duration(milliseconds: 400));
-      expect(spoken, ['10시 방향으로 도세요']);
+      expect(spoken, ['경로는 10시 방향']);
     });
 
     test('더는 맞지 않으면(null) 말하지 않는다', () async {
@@ -2861,7 +2871,7 @@ void main() {
       expect(lines('vib').where((m) => m['kind'] == 'recover'), isEmpty);
       expect(played, 0);
       expect(lines('chime'), isEmpty);
-      expect(lines('say').where((m) => m['text'] == '직진하세요'), isEmpty);
+      expect(lines('say').where((m) => m['text'] == '방향 맞아요'), isEmpty);
       expect(lines('alert').where((m) => m['vibHold'] == 'front'), hasLength(3));
       // 반대쪽 이탈은 바로 진동(방향이 바뀜).
       expect(lines('vib').last['kind'], 'right');
@@ -2889,7 +2899,7 @@ void main() {
       expect(lines('vib').where((m) => m['kind'] == 'recover'), hasLength(1));
       expect(played, 1);
       expect(s.vibrationPolicy.lastClass, 'front');
-      expect(lines('say.defer').map((m) => m['text']), contains('직진하세요'));
+      expect(lines('say.defer').map((m) => m['text']), contains('방향 맞아요'));
     });
 
     test('(b) front 1.0초가 되는 프레임이 없으면(판정 끊김) 다음 front 프레임에서 복귀',
@@ -3038,7 +3048,7 @@ void main() {
       await s.alert('front', 0.9);
       await Future<void>.delayed(Duration.zero);
       expect(played, 1);
-      // T194 B: 같은 프레임에 '직진하세요'가 나가 딩은 음성 뒤로 보류될 수 있다(T147).
+      // T194 B: 같은 프레임에 '방향 맞아요'가 나가 딩은 음성 뒤로 보류될 수 있다(T147).
       expect(chimes().last, containsPair('ok', true));
       expect(chimes().last['why'], 'recover');
       // 복귀 확인 진동도 그대로 나간다.
@@ -3377,13 +3387,13 @@ void main() {
     });
 
     test('3초에 일찍 풀려도 hold 시작 10초 안의 crossed는 안내 (회귀 복원)', () {
-      expect(crossedAt(3, 9), '횡단보도를 건넜습니다.', reason: '해제 + 5초(8초)는 지났다');
-      expect(crossedAt(3, 10), '횡단보도를 건넜습니다.');
+      expect(crossedAt(3, 9), '다 건넜어요.', reason: '해제 + 5초(8초)는 지났다');
+      expect(crossedAt(3, 10), '다 건넜어요.');
       expect(crossedAt(3, 10.5), isNull);
     });
 
     test('늦게 풀리면 해제 + 5초가 더 길다 (A2 그대로)', () {
-      expect(crossedAt(8, 12.5), '횡단보도를 건넜습니다.');
+      expect(crossedAt(8, 12.5), '다 건넜어요.');
       expect(crossedAt(8, 13.5), isNull);
     });
 
@@ -3401,8 +3411,8 @@ void main() {
   // 단계 = 가장자리 2 > 즉시 1 > 보통 0. 마지막으로 '말한' 단계와 비교한다.
   // 시각을 인자로 받는 순수 판정이라 타이머가 없다 — 가짜 시계 대신 시각을 직접 준다.
   group('같은 방향 이탈 묶음 (T120)', () {
-    const leftEdge = '3시 방향으로 가세요. 가장자리입니다';
-    const rightEdge = '9시 방향으로 가세요. 가장자리입니다';
+    const leftEdge = '3시 쪽으로, 가장자리';
+    const rightEdge = '9시 쪽으로, 가장자리';
     final t0 = DateTime(2026, 10, 20, 12, 0, 0);
     Duration ms(int v) => Duration(milliseconds: v);
 
@@ -3596,7 +3606,7 @@ void main() {
     }
 
     // T236(Astra R9, 사용자 시험 승인 2026-12-17): 진입 + 보통 이탈은 한 문장.
-    testWidgets('T236: 진입 + 보통 이탈은 "진입. 2시 방향으로 가세요." 한 번', (tester) async {
+    testWidgets('T236: 진입 + 보통 이탈은 "진입. 2시 쪽으로" 한 번', (tester) async {
       EventLog.instance.clearForTest();
       final fake = install();
       final s = FeedbackService();
@@ -3740,7 +3750,7 @@ void main() {
       await s.alert('left', 0.9, angleDegrees: 35, atEdge: true); // 단계 상승
       await tester.pump(const Duration(milliseconds: 200));
       // T124: 앞 경고가 아직 재생 중(정책 기준)이라 빠른 상승 문장이 나간다.
-      const rapidEdge = '3시! 가장자리';
+      const rapidEdge = '즉시 3시 쪽으로, 가장자리';
       expect(fake.speaking, rapidEdge);
       expect(fake.played, [rapidEdge], reason: '앞 요청은 speak를 보내지 않는다');
       expect(fake.ignored, isEmpty);
@@ -4096,7 +4106,7 @@ void main() {
       await s.alert('approach', 0.9);
       final now = DateTime.now();
       s.audioPolicy.markStarted(FeedbackPriority.p0,
-          rank: P0Rank.danger, message: '차가 다가옵니다, 1시 방향');
+          rank: P0Rank.danger, message: '차량 1시 접근');
       s.audioPolicy.markFinished(FeedbackPriority.p0,
           now.subtract(const Duration(seconds: 3)), now);
       await s.alert('front', 0.9); // 진입, 각도 아직 없음(T243)
@@ -4141,7 +4151,7 @@ void main() {
   group('빠른 상승 (T124)', () {
     final t0 = DateTime(2026, 10, 21, 18, 0, 0);
     Duration ms(int v) => Duration(milliseconds: v);
-    const leftEdge = '3시 방향으로 가세요. 가장자리입니다';
+    const leftEdge = '3시 쪽으로, 가장자리';
 
     /// 정책이 '이탈 경고 재생 중'으로 보게 한다(실제 재생은 alert 테스트에서).
     void playing(FeedbackService s, String message,
@@ -4154,13 +4164,13 @@ void main() {
       expect(s.decideMessage('left', mild, t0), leftMild);
       playing(s, leftMild);
       expect(s.decideMessage('left', 35, t0.add(ms(271)), atEdge: true),
-          '3시! 가장자리');
+          '즉시 3시 쪽으로, 가장자리');
       expect(s.lastDecisionRapid, isTrue);
 
       final s2 = FeedbackService();
       expect(s2.decideMessage('left', mild, t0), leftMild);
       playing(s2, leftMild);
-      expect(s2.decideMessage('left', severe, t0.add(ms(225))), '3시, 지금');
+      expect(s2.decideMessage('left', severe, t0.add(ms(225))), '즉시 3시 쪽으로');
     });
 
     test('왼쪽으로 가야 할 때(right 이탈)는 "왼쪽"', () {
@@ -4168,11 +4178,11 @@ void main() {
       expect(s.decideMessage('right', -mild, t0), rightMild);
       playing(s, rightMild);
       expect(s.decideMessage('right', -35, t0.add(ms(300)), atEdge: true),
-          '9시! 가장자리');
+          '즉시 9시 쪽으로, 가장자리');
       final s2 = FeedbackService();
       expect(s2.decideMessage('right', -mild, t0), rightMild);
       playing(s2, rightMild);
-      expect(s2.decideMessage('right', -severe, t0.add(ms(300))), '9시, 지금');
+      expect(s2.decideMessage('right', -severe, t0.add(ms(300))), '즉시 9시 쪽으로');
     });
 
     test('T160: 즉시 -> 가장자리는 같은 단계(2)라 재생 중이어도 상승이 아니다', () {
@@ -4197,7 +4207,7 @@ void main() {
     test('재생 중인 것이 회복 안내(P0-3)면 빠른 상승이 아니다', () {
       final s = FeedbackService();
       expect(s.decideMessage('left', mild, t0), leftMild);
-      playing(s, '직진하세요', rank: P0Rank.recovery);
+      playing(s, '방향 맞아요', rank: P0Rank.recovery);
       expect(s.decideMessage('left', severe, t0.add(ms(300))), leftSevere);
       expect(s.lastDecisionRapid, isFalse);
     });
@@ -4234,14 +4244,14 @@ void main() {
       expect(fake.speaking, leftMild);
       await s.alert('left', 0.9, angleDegrees: 35, atEdge: true); // 빠른 상승
       await tester.pump(const Duration(milliseconds: 200));
-      expect(fake.speaking, '3시! 가장자리');
+      expect(fake.speaking, '즉시 3시 쪽으로, 가장자리');
       await tester.pump(const Duration(seconds: 2)); // 끝까지
       await s.alert('right', 0.9, angleDegrees: -mild); // 다음 발화
       await tester.pump(const Duration(milliseconds: 200));
       expect(fake.speaking, rightMild);
       expect(fake.rates, [closeTo(0.6, 1e-9), 0.5],
           reason: '빠른 상승 전에 0.6, 다음 발화 전에 0.5로 복귀');
-      expect(fake.played, [leftMild, '3시! 가장자리', rightMild]);
+      expect(fake.played, [leftMild, '즉시 3시 쪽으로, 가장자리', rightMild]);
 
       final lines = EventLog.instance.earlyLines
           .map((l) => jsonDecode(l) as Map<String, dynamic>)
@@ -4249,7 +4259,7 @@ void main() {
       final say = lines.where((m) => m['ev'] == 'say').toList();
       expect(say.map((m) => m['rate']), [null, closeTo(0.6, 1e-9), null]);
       final ends = lines.where((m) => m['ev'] == 'say.end').toList();
-      final rapidEnd = ends.firstWhere((m) => m['text'] == '3시! 가장자리');
+      final rapidEnd = ends.firstWhere((m) => m['text'] == '즉시 3시 쪽으로, 가장자리');
       expect(rapidEnd['rate'], closeTo(0.6, 1e-9));
       expect(rapidEnd['rateMs'], isA<int>());
       await tester.pump(const Duration(seconds: 2));
@@ -4264,10 +4274,10 @@ void main() {
     });
   });
 
-  // T191(사용자 선택 (가), 2026-11-12): '차도입니다'를 3초 보류하고, 그사이
+  // T191(사용자 선택 (가), 2026-11-12): '차도 주의'를 3초 보류하고, 그사이
   // approach·위가 되면 취소한다(11/12 `logs/crosswalk log 2bccfa2.txt`).
   group('T191 차도 보류', () {
-    const road = '차도입니다';
+    const road = '차도 주의';
     final base = DateTime(2026, 11, 12, 13, 55, 23, 600);
     DateTime at(int ms) => base.add(Duration(milliseconds: ms));
     List<Map<String, dynamic>> lines(String ev) => EventLog.instance.earlyLines

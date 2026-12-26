@@ -165,8 +165,8 @@ void main() {
   // T239: 시뮬 12/23 auto_m1_9 — hold가 풀릴 때 서 있어 새 위치가 없으면 안내가 안 나왔다.
   // auto_m3_5 s1047 — 마지막 위치가 멀면(12m 밖) 예고를 내지 않고 다음 위치를 기다린다.
   for (final (after, lastM, said) in [
-    ('none', 97.0, ['왼쪽으로 도세요']),
-    ('crossed', 97.0, ['왼쪽으로 도세요']),
+    ('none', 97.0, ['경로는 왼쪽']),
+    ('crossed', 97.0, ['경로는 왼쪽']),
     ('crossed', 82.0, <String>[]),
   ]) {
     test('T239: 횡단이 $after로 끝나면 마지막 위치(${lastM}m)로 꺾기 안내만 다시 정한다', () async {
@@ -211,7 +211,7 @@ void main() {
       unawaited(fb.alert('none', 0.9));
       positions.add(at(100));
       await pumpEventQueue();
-      expect(turns(), ['왼쪽으로 도세요'], reason: '꺾기 안내는 한 번만 나온다');
+      expect(turns(), ['경로는 왼쪽'], reason: '꺾기 안내는 한 번만 나온다');
 
       await w.stop();
       await positions.close();
@@ -252,7 +252,7 @@ void main() {
     fb.audioPolicy.markStarted(FeedbackPriority.p0, message: 'x');
     positions.add(at(97));
     await pumpEventQueue();
-    expect(texts('walk.turn'), ['왼쪽으로 도세요']);
+    expect(texts('walk.turn'), ['경로는 왼쪽']);
     expect(w.nav!.asking, isNotNull);
 
     unawaited(fb.alert('front', 0.9));
@@ -260,11 +260,11 @@ void main() {
     fb.audioPolicy.markFinished(FeedbackPriority.p0, now, now);
     await Future<void>.delayed(const Duration(milliseconds: 2500));
     expect(w.nav!.asking, isNull);
-    expect(texts('say.cancel'), contains('왼쪽으로 도세요'));
+    expect(texts('say.cancel'), contains('경로는 왼쪽'));
 
     unawaited(fb.alert('crossed', 0.9));
     await pumpEventQueue();
-    expect(texts('walk.turn'), ['왼쪽으로 도세요', '왼쪽으로 도세요']);
+    expect(texts('walk.turn'), ['경로는 왼쪽', '경로는 왼쪽']);
 
     await w.stop();
     await positions.close();

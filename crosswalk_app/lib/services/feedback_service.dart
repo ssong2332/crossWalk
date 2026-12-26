@@ -21,10 +21,14 @@ enum HeldRecoveryVerdict { wait, speak, cancel, expire }
 /// T230(사용자 결정 2026-12-11): 폰 진동의 긴급도 — 급할수록 길고 빠르게.
 /// 주의 = 짧게 1번, 경고 = 짧게 빠르게 3번, 긴급 = 길게 3번.
 /// 이탈 방향 진동(반복 간격 0.6/0.35/0.3초, T139·T146)은 이미 단계별로 빨라지므로 그대로.
-enum Urgency { info, warn, urgent }
+/// T255(사용자 승인 2026-12-27): 말이 없는 장애물(warn)과 겹치지 않게, 경로가 틀림(route) =
+/// 짧게 2번, 오토바이·자전거(bike) = 길고 짧게 1번씩을 나눴다.
+enum Urgency { info, route, bike, warn, urgent }
 
 List<int> urgencyPattern(Urgency u) => switch (u) {
       Urgency.info => const [0, 80],
+      Urgency.route => const [0, 120, 80, 120],
+      Urgency.bike => const [0, 300, 120, 100],
       Urgency.warn => const [0, 120, 80, 120, 80, 120],
       Urgency.urgent => const [0, 450, 100, 450, 100, 450],
     };
@@ -2331,7 +2335,7 @@ class FeedbackService {
   Future<void> vibrateUrgency(Urgency u, String kind) =>
       _surfaceVibrate(kind, urgencyPattern(u));
 
-  /// T232: 다가오는 차량 안내. 차 = P0 danger + 긴급 진동, 오토바이·자전거 = P1 + 경고 진동.
+  /// T232: 다가오는 차량 안내. 차 = P0 danger + 긴급 진동, 오토바이·자전거 = P1 + 길고 짧은 진동(T255).
   /// danger인 까닭(AudioPolicy.decide): 이탈 경고(deviation)를 끊을 수 있으면서 이탈 경고에
   /// 되끊기지 않는 유일한 순위 — 바로 앞을 지나는 차는 차도 진입과 같은 외부 위험이다.
   /// requestedAt을 넘기지 않는다(P0 TTL 1초).
@@ -2341,7 +2345,7 @@ class FeedbackService {
     unawaited(_speak(message,
         priority: car ? FeedbackPriority.p0 : FeedbackPriority.p1,
         rank: P0Rank.danger));
-    await vibrateUrgency(car ? Urgency.urgent : Urgency.warn, 'vehicle');
+    await vibrateUrgency(car ? Urgency.urgent : Urgency.bike, 'vehicle');
   }
 
   /// T233(사용자 결정 2026-12-12): 가까운 사람·낮은 장애물 — **진동만**(음성 없음), 경고(warn).

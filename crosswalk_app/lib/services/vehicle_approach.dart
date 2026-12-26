@@ -321,10 +321,10 @@ class VehicleSummary {
 String vehicleMessage(VehicleKind kind, int clock, AppLanguage lang) {
   final ko = lang == AppLanguage.ko;
   final name = switch (kind) {
-    VehicleKind.car => ko ? '차' : 'Car',
+    VehicleKind.car => ko ? '차량' : 'Car',
     VehicleKind.motorcycle => ko ? '오토바이' : 'Motorcycle',
     VehicleKind.bicycle => ko ? '자전거' : 'Bicycle',
   };
   final where = clockPhrase(clock, lang);
-  return ko ? '$name가 다가옵니다, $where' : '$name approaching, $where';
+  return ko ? '$name $clock시 접근' : '$name approaching, $where';
 }

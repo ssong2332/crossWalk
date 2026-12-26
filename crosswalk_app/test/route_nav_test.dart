@@ -67,8 +67,8 @@ void main() {
     }
     expect([for (var t = 11; t <= 20; t++) if (isTurnType(t)) t],
         [12, 13, 14, 16, 17, 18, 19]);
-    expect(turnAtMessage(12, ko), '왼쪽으로 도세요');
-    expect(turnAtMessage(14, ko), '뒤로 도세요');
+    expect(turnAtMessage(12, ko), '경로는 왼쪽');
+    expect(turnAtMessage(14, ko), '경로는 뒤쪽');
     expect(turnPreMessage(35, 17, ko), '40미터 앞 10시 방향');
   });
 
@@ -78,10 +78,10 @@ void main() {
       expect(n.message(0, ko), isNull); // 100m 남음
       expect(n.message(65, ko), '40미터 앞 왼쪽');
       expect(n.message(70, ko), isNull);
-      expect(n.message(90, ko), '왼쪽으로 도세요');
+      expect(n.message(90, ko), '경로는 왼쪽');
       expect(n.message(92, ko), isNull);
       expect(n.message(110, ko), isNull);
-      expect(n.message(132, ko), '목적지 근처입니다');
+      expect(n.message(132, ko), '목적지 근처');
       expect(n.arrived, isTrue);
       expect(n.message(140, ko), isNull);
     });
@@ -94,11 +94,11 @@ void main() {
 
     test('T241: 말하지 못한 지점 안내는 다시 정하고, 말한 뒤에는 되풀이하지 않는다', () {
       final n = NavGuide(RouteGeometry.fromTmap(geo));
-      expect(n.message(90, ko), '왼쪽으로 도세요');
+      expect(n.message(90, ko), '경로는 왼쪽');
       expect(n.turnPending(90), isTrue);
       expect(n.message(91, ko), isNull, reason: '요청 중에는 겹쳐 요청하지 않는다');
       n.finishAt(n.asking!, again: true);
-      expect(n.message(92, ko), '왼쪽으로 도세요');
+      expect(n.message(92, ko), '경로는 왼쪽');
       n.finishAt(n.asking!);
       expect(n.message(93, ko), isNull);
       expect(n.turnPending(93), isFalse);
@@ -108,9 +108,9 @@ void main() {
       final n = NavGuide(RouteGeometry.fromTmap(geo));
       final asked = n.message(90, ko, heading: 0)!;
       final i = n.asking!;
-      expect(asked, '9시 방향으로 도세요');
+      expect(asked, '경로는 9시 방향');
       expect(n.atNow(i, 92, ko, heading: 0, asked: asked), asked);
-      expect(n.atNow(i, 92, ko, heading: 330, asked: asked), '10시 방향으로 도세요');
+      expect(n.atNow(i, 92, ko, heading: 330, asked: asked), '경로는 10시 방향');
       expect(n.atNow(i, 92, ko, heading: 270, asked: asked), isNull);
       expect(n.atNow(i, 106, ko, heading: 0, asked: asked), isNull);
     });
@@ -120,7 +120,7 @@ void main() {
       // T241: 도착도 횡단 중에는 말하지 않고, 다 건넌 뒤 다시 정한다.
       expect(n.message(132, ko, onCrosswalk: true), isNull);
       expect(n.arrived, isFalse);
-      expect(n.message(95, ko), '왼쪽으로 도세요');
+      expect(n.message(95, ko), '경로는 왼쪽');
       expect(n.message(96, ko), isNull);
     });
 
@@ -177,26 +177,27 @@ void main() {
           straight([(40, 211), (50, 12), (60, 13)])));
       expect(n.message(8, ko), '30미터 앞 횡단보도'); // 32m 앞
       expect(n.message(9, ko), isNull); // 종전엔 '40미터 앞 왼쪽'까지 이어서 말함
-      expect(n.message(30, ko), '횡단보도입니다'); // T236: 건너라고 하지 않음
+      expect(n.message(30, ko), '경로상 횡단보도 근처'); // T236: 건너라고 하지 않음
       expect(n.message(40, ko), isNull); // 횡단보도를 지나기 전
-      expect(n.message(46, ko), '왼쪽으로 도세요');
+      expect(n.message(46, ko), '경로는 왼쪽');
       expect(n.message(52, ko), isNull);
-      expect(n.message(56, ko), '오른쪽으로 도세요');
+      expect(n.message(56, ko), '경로는 오른쪽');
     });
 
     test('나침반이 있으면 지점 안내를 지금 몸 기준 시계 방향으로', () {
       // 북쪽 100m 뒤 서쪽으로 꺾는 길(geo).
       expect(NavGuide(RouteGeometry.fromTmap(geo)).message(90, ko, heading: 0),
-          '9시 방향으로 도세요');
+          '경로는 9시 방향');
       expect(NavGuide(RouteGeometry.fromTmap(geo)).message(90, ko, heading: 270),
-          '이 방향으로 가세요');
+          '경로는 12시 방향');
       expect(
           NavGuide(RouteGeometry.fromTmap(straight([(40, 212)])))
               .message(35, ko, heading: 0),
-          '횡단보도는 12시 방향입니다');
+          '횡단보도는 12시 방향');
       expect(
           NavGuide(RouteGeometry.fromTmap(straight([(40, 212)]))).message(35, ko),
-          '왼쪽 횡단보도입니다');
+          '왼쪽에 횡단보도');
+      expect(turnAtMessage(214, ko), '8시 방향에 횡단보도');
     });
 
     test('clockOf: 0°=12시, 오른쪽 +', () {
@@ -240,11 +241,11 @@ void main() {
               heading: h, target: 90, walking: walking, hold: hold, lang: ko);
       c.noteTurn(t0);
       expect(at(0, 80), isNull);
-      expect(at(1600, 85), '맞는 방향입니다');
+      expect(at(1600, 85), '경로 맞아요');
       expect(at(2000, 85), isNull); // 한 번만
       // 걷는 중 0°(목표 90°) 4초 -> "길은 3시 방향입니다", 15초 안엔 다시 안 함.
       expect(at(3000, 0, walking: true), isNull);
-      expect(at(7100, 0, walking: true), '길은 3시 방향입니다');
+      expect(at(7100, 0, walking: true), '경로는 3시 방향');
       expect(at(12000, 0, walking: true), isNull);
       // 서 있으면(walking false)·횡단 중(hold)엔 말하지 않는다.
       expect(at(30000, 0), isNull);

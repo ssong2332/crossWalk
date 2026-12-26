@@ -356,6 +356,7 @@ class WalkInfoService {
       if (dest != null && _limiter.tryAcquire(now)) {
         EventLog.instance.log('walk.offroute', {'n': _limiter.count});
         unawaited(fb.announceRoute(offRouteMessage(fb.language)));
+        unawaited(fb.vibrateUrgency(Urgency.route, 'nav'));
         unawaited(_reroute(dest));
       }
     }
@@ -449,7 +450,7 @@ class WalkInfoService {
     EventLog.instance.log('walk.heading', {'text': msg});
     unawaited(fb.announceRoute(msg));
     unawaited(fb.vibrateUrgency(
-        msg == headingOkMessage(fb.language) ? Urgency.info : Urgency.warn,
+        msg == headingOkMessage(fb.language) ? Urgency.info : Urgency.route,
         'nav'));
   }
 

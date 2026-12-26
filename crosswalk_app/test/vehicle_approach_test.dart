@@ -348,11 +348,11 @@ void main() {
 
     test('문구 한/영', () {
       expect(vehicleMessage(VehicleKind.car, 2, AppLanguage.ko),
-          '차가 다가옵니다, 2시 방향');
+          '차량 2시 접근');
       expect(vehicleMessage(VehicleKind.car, 2, AppLanguage.en),
           "Car approaching, 2 o'clock");
       expect(vehicleMessage(VehicleKind.motorcycle, 11, AppLanguage.ko),
-          '오토바이가 다가옵니다, 11시 방향');
+          '오토바이 11시 접근');
       expect(vehicleMessage(VehicleKind.bicycle, 12, AppLanguage.en),
           "Bicycle approaching, 12 o'clock");
     });

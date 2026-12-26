@@ -250,40 +250,44 @@ String turnAtMessage(int t, AppLanguage lang, {int? clock}) {
   if (isCrosswalkType(t)) {
     if (clock != null) {
       return ko
-          ? '횡단보도는 ${clockPhrase(clock, lang)}입니다'
+          ? '횡단보도는 ${clockPhrase(clock, lang)}'
           : "The crosswalk is at ${clockPhrase(clock, lang)}";
     }
-    return ko ? '${turnPhrase(t, lang)!}입니다' : '${turnPhrase(t, lang)!} here';
+    final p = turnPhrase(t, lang)!;
+    if (!ko) return '$p here';
+    // 211은 방향을 모른다. 나머지는 '왼쪽 횡단보도' -> '왼쪽에 횡단보도'.
+    return t == 211
+        ? '경로상 횡단보도 근처'
+        : p.replaceFirst(' 횡단보도', '에 횡단보도');
   }
   if (clock != null) {
-    if (clock == 12) return ko ? '이 방향으로 가세요' : 'Go this way';
-    return ko
-        ? '${clockPhrase(clock, lang)}으로 도세요'
-        : 'Turn to ${clockPhrase(clock, lang)}';
+    // T255: 한국어는 명령 대신 경로가 있는 쪽을 말한다(걷는 방향이 다를 때와 같은 문장).
+    if (ko) return headingOffMessage(clock, lang);
+    return clock == 12 ? 'Go this way' : 'Turn to ${clockPhrase(clock, lang)}';
   }
-  if (t == 14) return ko ? '뒤로 도세요' : 'Turn around now';
+  if (t == 14) return ko ? '경로는 뒤쪽' : 'Turn around now';
   final p = turnPhrase(t, lang)!;
-  return ko ? '$p으로 도세요' : 'Turn $p now';
+  return ko ? '경로는 $p' : 'Turn $p now';
 }
 
 /// T230: 돈 뒤 맞는 방향을 보고 있을 때.
 String headingOkMessage(AppLanguage lang) =>
-    lang == AppLanguage.ko ? '맞는 방향입니다' : 'Right direction';
+    lang == AppLanguage.ko ? '경로 맞아요' : 'Right direction';
 
 /// T230: 걷는 방향이 경로와 크게 다를 때.
 String headingOffMessage(int clock, AppLanguage lang) => lang == AppLanguage.ko
-    ? '길은 ${clockPhrase(clock, lang)}입니다'
+    ? '경로는 ${clockPhrase(clock, lang)}'
     : "The route is at ${clockPhrase(clock, lang)}";
 
 String arrivedMessage(AppLanguage lang) =>
-    lang == AppLanguage.ko ? '목적지 근처입니다' : 'Near your destination';
+    lang == AppLanguage.ko ? '목적지 근처' : 'Near your destination';
 
 String offRouteMessage(AppLanguage lang) => lang == AppLanguage.ko
-    ? '경로를 벗어났습니다. 다시 찾습니다'
+    ? '경로 이탈, 다시 찾는 중'
     : 'Off route. Finding a new route';
 
 String rerouteFailedMessage(AppLanguage lang) => lang == AppLanguage.ko
-    ? '새 경로를 찾지 못했습니다'
+    ? '새 경로 찾기 실패'
     : 'Could not find a new route';
 
 /// 지점 안내를 하는 안내점(회전·횡단보도).
