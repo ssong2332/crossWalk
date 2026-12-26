@@ -196,13 +196,8 @@ class GroundHud {
   /// 꺼진 시간의 중앙이 1.05초였다. 그 기록에 대 보면 1초로는 켜짐 중앙 2.2초,
   /// 1.5초로는 3.5초다. 길수록 틀린 방향을 오래 그릴 수 있어 더 늘리지 않는다.
   static const holdFor = Duration(milliseconds: 1500);
-  /// 카메라와 지도가 어긋난 것(`apart`·`branch`)은 이어 그리지 않는다.
-  static const _holdable = {
-    'compass',
-    'surface',
-    'surface_old',
-    'floor'
-  };
+  /// 카메라와 지도가 어긋난 것(`apart`·`branch`)과 앞에 걸을 바닥이 없는 것(`floor`)은 바로 지운다.
+  static const _holdable = {'compass', 'surface', 'surface_old'};
 
   /// 걷는데 위치가 이만큼 안 오면 숨긴다.
   static const _fixTtl = Duration(seconds: 10);
