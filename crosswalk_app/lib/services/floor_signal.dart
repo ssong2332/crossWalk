@@ -89,8 +89,9 @@ class FloorSignalFrame {
     if (isRed) return 'R';
     final isGreen = g.n >= 30 &&
         g.axis == 0 &&
-        10 * g.n >= 6 * g.len &&
-        2 * g.near >= g.total &&
+        // 뒤 조건: 길게 끊겨 보이는 띠. 둘레에 다른 초록이 거의 없을 때만(빨강과 같은 식).
+        ((10 * g.n >= 6 * g.len && 2 * g.near >= g.total) ||
+            (g.n >= 45 && 2 * g.n >= g.len && 10 * g.near >= 9 * g.total)) &&
         r.n < 15;
     return isGreen ? 'G' : '';
   }
