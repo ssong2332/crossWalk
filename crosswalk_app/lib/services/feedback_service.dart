@@ -111,6 +111,9 @@ class FeedbackService {
   /// T146 C: 지금 서 있는가(`CameraScreen`이 각도·위치 평활과 반대 전환 지연에 쓴다).
   bool isStillAt(DateTime now) => stillness.isStillAt(now);
 
+  /// T253: 횡단 시작 문이 쓰는 흔들림 값(센서가 없거나 멈췄으면 null).
+  double? motionAt(DateTime now) => stillness.motionAt(now);
+
   /// T137(사용자 승인 결정 5): 흔들림 값(`mot`)을 남기는 간격. `still`은 바뀌는
   /// 순간에만 남아 0.35~0.6 사이 분포를 볼 수 없었다(`train/field_1026/report.md`).
   static const motionLogInterval = Duration(seconds: 1);
