@@ -393,17 +393,22 @@ class WalkInfoService {
   }
 
   /// 진행 거리 [s]에서 말할 안내가 있으면 말하고 true. 목적지 근처면 경로도 끝낸다.
+  /// [afterCrossing]: 횡단이 끝난 순간이면 true([_onLeftCrosswalk]).
   bool _announceGuide(NavGuide nav, FeedbackService fb, double s, DateTime now,
-      {bool pre = true}) {
+      {bool afterCrossing = false}) {
     final h = _pickHeading();
     final askedBefore = nav.asking;
     final msg = nav.message(s, fb.language,
         onCrosswalk: fb.onCrosswalk,
         heading: h.src == 'compass' ? h.heading : null,
-        pre: pre);
+        afterCrossing: afterCrossing);
     if (msg == null) return false;
     // 기록에는 위치를 남기지 않는다(docs/EventLog.md).
-    EventLog.instance.log('walk.turn', {'text': msg, 'hsrc': h.src});
+    EventLog.instance.log('walk.turn', {
+      'text': msg,
+      'hsrc': h.src,
+      if (afterCrossing) 'why': 'left_cw',
+    });
     final at = nav.asking;
     if (nav.arrived) {
       unawaited(fb.announceRoute(msg));
@@ -411,8 +416,14 @@ class WalkInfoService {
       stopRoute();
     } else if (at != null && at != askedBefore) {
       fb.announceTurn(msg, () => _turnNow(nav, fb, at, msg, now),
-          ({required again}) => nav.finishAt(at, again: again));
+          ({required again}) => nav.finishAt(at, again: again),
+          skipGap: afterCrossing);
       unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
+    } else if (afterCrossing) {
+      final i = nav.lastPre!;
+      fb.announceTurn(msg, () => _preNow(nav, fb, i), ({required again}) {
+        if (again) nav.redoPre(i);
+      }, skipGap: true);
     } else {
       unawaited(fb.announceRoute(msg));
     }
@@ -445,15 +456,32 @@ class WalkInfoService {
     return text;
   }
 
+  /// T257: [_turnNow]의 예고용 — 횡단 직후의 예고 [i]를 지금 거리로.
+  String? _preNow(NavGuide nav, FeedbackService fb, int i) {
+    final pos = _last;
+    if (!identical(nav, _nav) || pos == null) return null;
+    if (fb.onCrosswalk) {
+      nav.redoPre(i);
+      return null;
+    }
+    return nav.preNow(
+        i,
+        nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude)).s,
+        fb.language);
+  }
+
   /// T239: 횡단 중이라 막힌 안내를 횡단이 끝나는 순간 마지막 위치로 다시 정한다. 위치는
   /// 3m 움직여야 와서, 모퉁이에 서 있으면 안내가 끝내 안 나왔다(시뮬 12/23 auto_m1_9).
-  /// 예고는 내지 않는다: 조금 전 위치로 낸 예고가 대기 칸을 차지해, 바로 뒤의 지점
-  /// 안내가 slot_full로 버려졌다(auto_m3_5 s1047).
+  /// T257: 예고도 낸다 — 12/26 17:28:32에 꺾는 곳이 24m 앞이라 "건넜습니다" 뒤 11초
+  /// 동안 아무 말이 없었다. 예고도 대기 칸을 쓰지 않는 길([FeedbackService.announceTurn])로
+  /// 내므로, 뒤따르는 지점 안내를 막지 않고 자리를 내준다(T239에서 뺀 까닭이 없어짐).
   void _onLeftCrosswalk() {
     final nav = _nav, fb = _feedback, pos = _last;
     if (nav == null || fb == null || pos == null) return;
     final s = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude)).s;
-    if (_announceGuide(nav, fb, s, DateTime.now(), pre: false)) _publish();
+    if (_announceGuide(nav, fb, s, DateTime.now(), afterCrossing: true)) {
+      _publish();
+    }
   }
 
   /// T230: 나침반이 안정적이면 나침반, 아니면 GPS 진행 방향.

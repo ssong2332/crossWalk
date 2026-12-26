@@ -2487,10 +2487,13 @@ class FeedbackService {
   /// [text]로 지금 말할 문장을 다시 받고(null이면 버림), 끝까지 말하지 못하면 한 번 더
   /// 말한다. [done]은 끝났을 때 한 번 — again이면 말하지 못해 나중에 다시 정해야 한다.
   /// [asked]는 처음 요청한 문장(기록용). 새 안내가 오면 기다리던 안내를 대신한다.
+  /// T257: [skipGap]이면 직전 발화 뒤 최소 간격을 기다리지 않는다("다 건넜어요."에 바로
+  /// 이어지는 다음 길).
   void announceTurn(String asked, String? Function() text,
-      void Function({required bool again}) done) {
+      void Function({required bool again}) done,
+      {bool skipGap = false}) {
     _turn?.done(again: false);
-    _turn = _TurnCue(asked, text, done);
+    _turn = _TurnCue(asked, text, done, skipGap);
     _pumpTurn();
     if (_turn != null) {
       EventLog.instance.log('say', {
@@ -2516,7 +2519,10 @@ class FeedbackService {
     if (active == FeedbackPriority.p0 ||
         active == FeedbackPriority.p1 ||
         audioPolicy.pendingPriority != null ||
-        (active == null && gapEnd != null && DateTime.now().isBefore(gapEnd))) {
+        (!cue.skipGap &&
+            active == null &&
+            gapEnd != null &&
+            DateTime.now().isBefore(gapEnd))) {
       _turnTimer = Timer(_turnPoll, _pumpTurn);
       return;
     }
@@ -2527,8 +2533,10 @@ class FeedbackService {
           .log('say.cancel', {'text': cue.asked, 'why': 'turn_stale'});
       return;
     }
-    unawaited(_speak(text, priority: FeedbackPriority.p1, mustSay: true,
-        onEnd: (result) {
+    unawaited(_speak(text,
+        priority: FeedbackPriority.p1,
+        mustSay: true,
+        afterP0: cue.skipGap, onEnd: (result) {
       if (result != 'done' && !cue.retried && _turn == null) {
         cue.retried = true;
         _turn = cue;
@@ -2596,5 +2604,6 @@ class _TurnCue {
   final String? Function() text;
   final void Function({required bool again}) done;
   bool retried = false;
-  _TurnCue(this.asked, this.text, this.done);
+  final bool skipGap;
+  _TurnCue(this.asked, this.text, this.done, this.skipGap);
 }

@@ -92,6 +92,36 @@ void main() {
       expect(n.message(80, ko), '20미터 앞 왼쪽');
     });
 
+    test('T257: 횡단이 끝나면 이미 예고한 다음 길도 한 번 더, 말하기 직전 거리로', () {
+      final n = NavGuide(RouteGeometry.fromTmap(geo));
+      expect(n.message(65, ko), '40미터 앞 왼쪽');
+      expect(n.message(74, ko, afterCrossing: true), '30미터 앞 왼쪽');
+      expect(n.preNow(n.lastPre!, 80, ko), '20미터 앞 왼쪽');
+      expect(n.preNow(n.lastPre!, 101, ko), isNull, reason: '이미 지났다');
+      expect(n.message(75, ko), isNull);
+      n.redoPre(n.lastPre!);
+      expect(n.message(76, ko), '20미터 앞 왼쪽', reason: '말하지 못한 예고는 다시');
+      expect(n.message(40, ko, afterCrossing: true), isNull, reason: '40m 밖');
+    });
+
+    test('T257: 방금 건넌 횡단보도가 GPS로는 아직 앞이어도 다음 꺾는 곳을 말한다', () {
+      final g = RouteGeometry.fromTmap({
+        'features': [
+          ...geo['features']!,
+          pt(lat0 + dLat100 * 0.7, lon0, 211), // s 70
+        ]
+      });
+      final n = NavGuide(g);
+      expect(n.message(62, ko), '경로상 횡단보도 근처');
+      // 안내하지 않은 횡단보도는 지난 것으로 치지 않는다(이어지는 두 번째 횡단일 수 있다).
+      expect(NavGuide(g).message(68, ko, afterCrossing: true), '경로상 횡단보도 근처');
+      n.finishAt(n.asking!);
+      expect(n.message(68, ko), isNull);
+      expect(n.message(68, ko, afterCrossing: true), '30미터 앞 왼쪽');
+      expect(n.message(69, ko), isNull);
+      expect(n.message(90, ko), '경로는 왼쪽');
+    });
+
     test('T241: 말하지 못한 지점 안내는 다시 정하고, 말한 뒤에는 되풀이하지 않는다', () {
       final n = NavGuide(RouteGeometry.fromTmap(geo));
       expect(n.message(90, ko), '경로는 왼쪽');
