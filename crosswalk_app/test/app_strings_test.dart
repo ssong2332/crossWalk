@@ -49,27 +49,27 @@ void main() {
       // T51: new 5-class label.
       expect(strings.labelApproach, '앞에 횡단보도');
       // T63: 이탈 정도(모델 확신도 근사치)에 따른 2단계 문구.
-      expect(strings.leftDeviationMessageMild, '2시 방향으로 가세요');
-      expect(strings.leftDeviationMessageSevere, '즉시 3시 방향으로 가세요');
-      expect(strings.rightDeviationMessageMild, '10시 방향으로 가세요');
-      expect(strings.rightDeviationMessageSevere, '즉시 9시 방향으로 가세요');
-      expect(strings.recoveredMessage, '직진하세요');
+      expect(strings.leftDeviationMessageMild, '2시 쪽으로');
+      expect(strings.leftDeviationMessageSevere, '즉시 3시 쪽으로');
+      expect(strings.rightDeviationMessageMild, '10시 쪽으로');
+      expect(strings.rightDeviationMessageSevere, '즉시 9시 쪽으로');
+      expect(strings.recoveredMessage, '방향 맞아요');
       // T102: 끝 전용 문구.
       expect(strings.labelLeftEdge, '왼쪽 끝');
       expect(strings.labelRightEdge, '오른쪽 끝');
-      expect(strings.leftEdgeMessage, '3시 방향으로 가세요. 가장자리입니다');
-      expect(strings.rightEdgeMessage, '9시 방향으로 가세요. 가장자리입니다');
-      expect(strings.leftEdgeTurnedMessage, '왼쪽 끝입니다');
-      expect(strings.rightEdgeTurnedMessage, '오른쪽 끝입니다');
+      expect(strings.leftEdgeMessage, '3시 쪽으로, 가장자리');
+      expect(strings.rightEdgeMessage, '9시 쪽으로, 가장자리');
+      expect(strings.leftEdgeTurnedMessage, '위치는 왼쪽 끝');
+      expect(strings.rightEdgeTurnedMessage, '위치는 오른쪽 끝');
       // T104: 노면 안내(사용자 확정 2026-09-30).
-      expect(strings.surfaceRoadMessage, '차도입니다');
-      expect(strings.surfaceDotBlockMessage, '멈춤 블록입니다');
+      expect(strings.surfaceRoadMessage, '차도 주의');
+      expect(strings.surfaceDotBlockMessage, '멈춤 블록');
       expect(strings.surfaceLinearRightMessage, '점자블록 오른쪽');
       expect(strings.surfaceLinearLeftMessage, '점자블록 왼쪽');
-      expect(strings.surfaceLinearLostMessage, '점자블록을 벗어났습니다');
+      expect(strings.surfaceLinearLostMessage, '점자블록 벗어남');
       // T105: 주의 구역 안내(docs/CautionGuidance.md Q1·Q2 확정 문구).
       expect(strings.cautionManholeMessage, '발밑 주의');
-      expect(strings.cautionTreeMessage, '가로수');
+      expect(strings.cautionTreeMessage, '가로수 주의');
       expect(strings.settingsCautionGuidanceLabel, '주의 구역 안내 (실험)');
       expect(strings.settingsSurfaceGuidanceLabel, '노면 안내 (실험)');
       // T106: 개발용 기록.
@@ -78,7 +78,7 @@ void main() {
       expect(strings.settingsDevLogShare, '기록 보내기');
       expect(strings.settingsDevLogShareEmpty, '보낼 기록이 없습니다');
       expect(strings.enteredCrosswalkMessage, '횡단보도 진입.');
-      expect(strings.crossedCrosswalkMessage, '횡단보도를 건넜습니다.');
+      expect(strings.crossedCrosswalkMessage, '다 건넜어요.');
     });
 
     test('returns English strings for AppLanguage.en', () {

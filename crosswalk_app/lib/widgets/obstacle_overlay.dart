@@ -43,7 +43,7 @@ class _ObstaclePainter extends CustomPainter {
 
   static const _colors = {
     obsKickboard: Colors.purpleAccent,
-    obsBollard: Colors.orangeAccent,
+    obsLow: Colors.orangeAccent,
     obsCar: Colors.lightBlueAccent,
     obsPerson: Colors.greenAccent,
     obsCone: Colors.redAccent,

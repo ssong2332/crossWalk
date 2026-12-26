@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:crosswalk_app/services/audio_policy.dart';
 import 'package:crosswalk_app/services/event_log.dart';
 import 'package:crosswalk_app/services/score_timeline.dart';
 import 'package:crosswalk_app/widgets/haptic_score.dart';
@@ -13,7 +14,7 @@ void main() {
   group('ScoreTimeline', () {
     test('say play → 열린 발화, say.end → 같은 문장을 닫고 결과를 남긴다', () {
       final t = ScoreTimeline();
-      t.add('say', {'text': '왼쪽으로 가세요', 'act': 'play', 'p': 0}, at(0));
+      t.add('say', {'text': '왼쪽으로 가세요', 'act': SpeechAction.speakNow.name, 'p': 0}, at(0));
       expect(t.speaking?.text, '왼쪽으로 가세요');
       t.add('say.end', {'text': '왼쪽으로 가세요', 'res': 'done', 'dur': 900},
           at(900));
@@ -24,7 +25,7 @@ void main() {
 
     test('빠른 상승 문장은 속도를 함께 남긴다', () {
       final t = ScoreTimeline();
-      t.add('say', {'text': '왼쪽! 가장자리', 'act': 'play', 'rate': 0.6}, at(0));
+      t.add('say', {'text': '왼쪽! 가장자리', 'act': SpeechAction.speakNow.name, 'rate': 0.6}, at(0));
       expect(t.speaking?.rate, 0.6);
     });
 
@@ -33,7 +34,7 @@ void main() {
       t.add('say', {'text': '횡단보도에 진입했습니다.', 'act': 'queue'}, at(0));
       expect(t.pending.map((p) => p.text), ['횡단보도에 진입했습니다.']);
       expect(t.pending.single.deferred, isFalse);
-      t.add('say', {'text': '횡단보도에 진입했습니다.', 'act': 'play'}, at(800));
+      t.add('say', {'text': '횡단보도에 진입했습니다.', 'act': SpeechAction.speakNow.name}, at(800));
       expect(t.pending, isEmpty);
       expect(t.speaking?.text, '횡단보도에 진입했습니다.');
     });
@@ -95,10 +96,10 @@ void main() {
 
     test('오래된 표시는 버리고, 끝을 못 받은 대기·발화는 30초 뒤 버린다', () {
       final t = ScoreTimeline(keep: const Duration(seconds: 5));
-      t.add('say', {'text': 'a', 'act': 'play'}, at(0));
+      t.add('say', {'text': 'a', 'act': SpeechAction.speakNow.name}, at(0));
       t.add('say.end', {'text': 'a', 'res': 'done'}, at(100));
       t.add('say', {'text': 'b', 'act': 'queue'}, at(200));
-      t.add('say', {'text': 'c', 'act': 'play'}, at(300));
+      t.add('say', {'text': 'c', 'act': SpeechAction.speakNow.name}, at(300));
       t.add('state', {'to': 'front'}, at(6000));
       expect(t.speech.map((s) => s.text), ['c'], reason: '닫힌 a는 창 밖');
       expect(t.pending.map((p) => p.text), ['b'], reason: '대기는 30초까지 둔다');
@@ -124,10 +125,10 @@ void main() {
         got.add(e);
         throw StateError('boom');
       };
-      log.log('say', {'text': 'a', 'act': 'play'});
+      log.log('say', {'text': 'a', 'act': SpeechAction.speakNow.name});
       expect(got, ['say']);
       log.tap = null;
-      log.log('say', {'text': 'b', 'act': 'play'});
+      log.log('say', {'text': 'b', 'act': SpeechAction.speakNow.name});
       expect(got, ['say']);
     });
   });
@@ -149,7 +150,7 @@ void main() {
 
     testWidgets('말하는 중·대기 줄을 글자로 보여 준다(녹화에서 읽히게)', (tester) async {
       final t = ScoreTimeline();
-      t.add('say', {'text': '왼쪽으로 가세요', 'act': 'play'}, at(0));
+      t.add('say', {'text': '왼쪽으로 가세요', 'act': SpeechAction.speakNow.name}, at(0));
       t.add('say', {'text': '횡단보도에 진입했습니다.', 'act': 'queue'}, at(200));
       await tester.pumpWidget(host(t, at(1500)));
       expect(find.text('말하는 중: 왼쪽으로 가세요 (1.5s)'), findsOneWidget);
