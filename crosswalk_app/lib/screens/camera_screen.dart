@@ -14,6 +14,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../services/classifier.dart';
 import '../services/crossing_hold.dart';
+import '../services/crossing_start_gate.dart';
 import '../services/crosswalk_surface_gate.dart';
 import '../services/curb_front_gate.dart';
 import '../services/dev_capture.dart';
@@ -801,6 +802,8 @@ class _CameraScreenState extends State<CameraScreen>
       if (_classifier.lastBestLabel == 'crossed') {
         _crossingHold.noteCrossedBest(DateTime.now());
       }
+      _crossingHold.noteCrossedRaw(
+          _classifier.lastProbs![5], DateTime.now()); // T253: 5 = crossed
     }
     if (result != null) {
       // T138: 같은 설정이 켜져 있으면, 아직 건너지 않았는데(직전 상태가 위·hold가
@@ -830,11 +833,20 @@ class _CameraScreenState extends State<CameraScreen>
           'fc': [for (final f in curb.samples) f.crosswalk],
         });
       }
+      // T253: 걷는 중이고 위 점수가 확실할 때만 건너기 시작 — 아니면 approach로
+      // 낮춘다(CrossingStartGate 표). 이미 건너는 중이면 건드리지 않는다.
+      final avg = _classifier.lastAvgProbs!; // 2~4 = front·left·right
+      final start = _crossingStartGate.apply(curb.label,
+          current: _guidanceLabel,
+          score: avg[2] + avg[3] + avg[4],
+          motion: _feedback.motionAt(DateTime.now()),
+          now: DateTime.now());
+      if (start.log != null) EventLog.instance.log('start.gate', start.log!);
       // T125: 노면 횡단보도 확인(개발, 기본 꺼짐) — approach인데 최근 노면 판정에
       // 횡단보도가 거의 없으면 none으로 낮춘다(CrosswalkSurfaceGate 표). 위(front·
       // left·right) 판정은 건드리지 않는다(T138 연석 확인이 낮춘 approach는 평가한다).
       // T126: 0.6배·가로면 노면 모델이 학습 조건 밖이라 쉰다(skip).
-      final gate = _crosswalkGate.apply(curb.label,
+      final gate = _crosswalkGate.apply(start.label,
           enabled: _crosswalkGateEnabled,
           now: DateTime.now(),
           ultraWide: _ultraWideEnabled,
@@ -885,6 +897,9 @@ class _CameraScreenState extends State<CameraScreen>
           _crossingHold.apply(_guidanceLabel, resolved, DateTime.now());
       if (_crossingHold.endedByCrossedHint) {
         EventLog.instance.log('hold.end', {'why': 'crossed_hint', 'from': resolved});
+      }
+      if (_crossingHold.endedByCrossedRaw) {
+        EventLog.instance.log('hold.end', {'why': 'crossed_raw', 'from': resolved});
       }
       // T118: 발밑이 인도라서 일찍 풀었으면 기록하고, 이어지는 crossed의
       // "건넜습니다"를 지키도록 알린다(A2). T140: 위가 6초 이상 이어졌으면
@@ -1363,6 +1378,7 @@ class _CameraScreenState extends State<CameraScreen>
   // 때문에 노면 모델을 따로 켜지는 않는다 — 꺼져 있으면 기록에 `na`만 남긴다.
   final CrosswalkSurfaceGate _crosswalkGate = CrosswalkSurfaceGate();
   final CurbFrontGate _curbFrontGate = CurbFrontGate();
+  final CrossingStartGate _crossingStartGate = CrossingStartGate();
   bool _crosswalkGateEnabled = false;
 
   bool get _surfaceRunning =>

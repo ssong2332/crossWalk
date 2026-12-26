@@ -1,0 +1,66 @@
+/// T253: 횡단 시작 문 — 연석에서 기다리는데 "진입"과 방향 지시가 나가던 문제.
+///
+/// 연석 바로 앞에 서면 사진만으로는 위(front/left/right)와 구별되지 않는다. 그래서
+/// 걷는 중이고 위 점수가 확실할 때만 건너기 시작으로 보고, 그 밖의 위는 approach로
+/// 낮춘다(`CurbFrontGate`와 같은 모양). approach라서 방향 음성·진동은 안 나가고,
+/// 차량 확인은 켜져 있고, 길 안내도 막히지 않는다.
+///
+/// 판정표(사용자 승인 2026-12-27, 순수 Dart — 시간은 인자로 주입):
+///   | # | 조건                                              | 결과     |
+///   | 1 | 분류 라벨이 위가 아님                             | 그대로   |
+///   | 2 | 직전 최종 상태가 위·hold(이미 건너는 중)          | 그대로   |
+///   | 3 | 흔들림 값이 없음(센서 없음·멈춤)                  | 그대로   |
+///   | 4 | 위 점수 >= [minScore] 그리고 흔들림 >= [minMotion] | 그대로   |
+///   | 5 | 그 밖                                             | approach |
+/// 2행 때문에 시작한 뒤에는 멈춰도 방향 안내가 이어진다(시작 문턱일 뿐이다).
+/// 기준값은 12/14·12/24·12/26 기록 재생으로 정했다(횡단 35번, 거짓 진입 9 → 1번).
+library;
+
+import 'crossing_hold.dart';
+import 'direction_resolver.dart';
+
+class CrossingStartGate {
+  /// 위 점수 = front+left+right 평균 확률의 합.
+  static const minScore = 0.95;
+
+  /// `StillnessDetector.motion`(m/s²). 12/26에 서서 기다릴 때는 대부분 1.0 아래,
+  /// 건널 때는 101번 중 100번이 1.2 위였다.
+  static const minMotion = 1.0;
+
+  /// 막힌 기록을 남기는 최소 간격.
+  static const logInterval = Duration(seconds: 1);
+
+  DateTime? _blockLogAt;
+
+  /// 이번 라벨과, 남길 것이 있으면 `start.gate` 기록 내용.
+  ({String label, Map<String, Object?>? log}) apply(String label,
+      {required String current,
+      required double score,
+      required double? motion,
+      required DateTime now}) {
+    if (!DirectionResolver.isOnCrosswalk(label) ||
+        DirectionResolver.isOnCrosswalk(current) ||
+        current == CrossingHold.holdLabel) {
+      return (label: label, log: null);
+    }
+    final why = [
+      if (score < minScore) 'score',
+      if (motion != null && motion < minMotion) 'motion',
+    ].join(',');
+    final values = {
+      'score': double.parse(score.toStringAsFixed(3)),
+      'mot': motion == null ? null : double.parse(motion.toStringAsFixed(3)),
+      'from': label,
+    };
+    if (motion == null || why.isEmpty) {
+      _blockLogAt = null;
+      return (label: label, log: {'act': 'start', ...values});
+    }
+    final last = _blockLogAt;
+    if (last != null && now.difference(last) < logInterval) {
+      return (label: 'approach', log: null);
+    }
+    _blockLogAt = now;
+    return (label: 'approach', log: {'act': 'wait', 'why': why, ...values});
+  }
+}
