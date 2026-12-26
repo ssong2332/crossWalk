@@ -146,6 +146,49 @@ void main() {
     expect(d.update(40, 10, t0.add(const Duration(seconds: 6))), isFalse);
   });
 
+  group('T254 이탈: 다른 쪽을 향한 채 멀어지면 30m 전에도', () {
+    final t0 = DateTime(2026, 12, 26, 17, 37, 7);
+    // (초, 옆 거리 m)를 차례로 넣어 처음 참이 된 초. 없으면 null.
+    int? fired(List<(int, double)> xs, {bool off = true, double acc = 10}) {
+      final d = OffRouteDetector();
+      for (final (sec, m) in xs) {
+        if (d.update(m, acc, t0.add(Duration(seconds: sec)), headingOff: off)) {
+          return sec;
+        }
+      }
+      return null;
+    }
+
+    // 12/26 17:37:07~35 기록(11·24·41·55m, 오차 9~10m), 사이 값은 가운데로 채움.
+    const real = [(0, 11.0), (5, 17.0), (10, 24.0), (14, 32.0), (19, 41.0), (24, 48.0), (28, 55.0)];
+
+    test('12/26 기록: 10초에 이탈(방향이 맞으면 종전 규칙대로 24초)', () {
+      expect(fired(real), 10);
+      expect(fired(real, off: false), 24);
+    });
+
+    test('오차 안에서 흔들리거나 20m 안이면 이탈 아님', () {
+      expect(fired([(0, 14), (5, 18), (10, 22), (15, 24)]), isNull);
+      expect(fired([(0, 2), (5, 9), (10, 16), (15, 19)]), isNull);
+    });
+
+    test('도중에 가까워지거나 방향이 맞으면 처음부터 다시 센다', () {
+      expect(fired([(0, 5), (5, 18), (10, 17), (15, 24)]), isNull);
+      final d = OffRouteDetector();
+      bool at(int s, double m, bool off) =>
+          d.update(m, 8, t0.add(Duration(seconds: s)), headingOff: off);
+      expect(at(0, 5, true), isFalse);
+      expect(at(5, 12, false), isFalse);
+      expect(at(10, 20, true), isFalse);
+      expect(at(15, 25, true), isFalse);
+    });
+
+    test('8초 전이거나 3번이 안 되면 이탈 아님', () {
+      expect(fired([(0, 5), (3, 15), (6, 28)]), isNull);
+      expect(fired([(0, 5), (12, 28)]), isNull);
+    });
+  });
+
   test('재탐색 제한: 30초 간격, 20번', () {
     final l = RerouteLimiter();
     final t0 = DateTime(2026, 11, 24, 12);
@@ -243,7 +286,7 @@ void main() {
       expect(at(0, 80), isNull);
       expect(at(1600, 85), '경로 맞아요');
       expect(at(2000, 85), isNull); // 한 번만
-      // 걷는 중 0°(목표 90°) 4초 -> "길은 3시 방향입니다", 15초 안엔 다시 안 함.
+      // 걷는 중 0°(목표 90°) 4초 -> "경로는 3시 방향", 15초 안엔 다시 안 함.
       expect(at(3000, 0, walking: true), isNull);
       expect(at(7100, 0, walking: true), '경로는 3시 방향');
       expect(at(12000, 0, walking: true), isNull);

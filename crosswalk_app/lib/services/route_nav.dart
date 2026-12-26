@@ -23,6 +23,10 @@ const double kPassedM = 5;
 /// 경로 이탈: 남은 경로선까지 거리(m). GPS 오차 15m × 2.
 const double kOffRouteM = 30;
 
+/// T254: 다른 쪽으로 계속 멀어질 때의 이탈 거리(m). 12/26 실기기에서 맞게 걷는 동안에도
+/// 옆 거리가 20m까지 나왔다(17:38:55, GPS 오차 9m). 추정값 — 실기기로 조정.
+const double kLeavingM = 20;
+
 /// 경로 이탈 판정에 쓰는 GPS 정확도 상한(m).
 const double kOffRouteMaxAccuracyM = 25;
 
@@ -482,14 +486,45 @@ class HeadingCheck {
 }
 
 /// 경로 이탈: 정확도 좋은 위치가 [kOffRouteM]보다 3번 연속, 10초 이상 멀면 true.
+/// T254: 경로와 다른 쪽을 향한 채(headingOff) 계속 멀어지면 [kOffRouteM] 전에도 true — 3번
+/// 연속·8초 이상, [kLeavingM] 넘게 떨어졌고 그동안 늘어난 거리가 GPS 오차보다 클 때.
 class OffRouteDetector {
   int _count = 0;
   DateTime? _since;
 
-  bool update(double lateral, double accuracy, DateTime now) {
+  int _awayCount = 0;
+  DateTime? _awaySince;
+  double _awayFrom = 0, _awayLast = 0;
+
+  bool update(double lateral, double accuracy, DateTime now,
+      {bool headingOff = false}) {
     if (accuracy > kOffRouteMaxAccuracyM) return false;
+    final leaving = _leaving(lateral, accuracy, now, headingOff);
+    return _far(lateral, now) || leaving;
+  }
+
+  bool _leaving(double lateral, double accuracy, DateTime now, bool headingOff) {
+    if (!headingOff) {
+      _awaySince = null;
+      return false;
+    }
+    if (_awaySince == null || lateral < _awayLast) {
+      _awaySince = now;
+      _awayFrom = lateral;
+      _awayCount = 0;
+    }
+    _awayLast = lateral;
+    _awayCount++;
+    return _awayCount >= 3 &&
+        now.difference(_awaySince!) >= const Duration(seconds: 8) &&
+        lateral >= kLeavingM &&
+        lateral - _awayFrom > accuracy;
+  }
+
+  bool _far(double lateral, DateTime now) {
     if (lateral <= kOffRouteM) {
-      reset();
+      _count = 0;
+      _since = null;
       return false;
     }
     _count++;
@@ -500,6 +535,7 @@ class OffRouteDetector {
   void reset() {
     _count = 0;
     _since = null;
+    _awaySince = null;
   }
 }
 

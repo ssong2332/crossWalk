@@ -34,14 +34,14 @@ void main() {
       },
     ]
   };
-  Position at(double northM) => Position(
+  Position at(double northM, {double eastM = 0, double heading = 0}) => Position(
         latitude: lat0 + northM / 110540,
-        longitude: lon0,
+        longitude: lon0 + eastM / (111320 * math.cos(lat0 * math.pi / 180)),
         timestamp: DateTime.now(),
         accuracy: 5,
         altitude: 0,
         altitudeAccuracy: 0,
-        heading: 0,
+        heading: heading,
         headingAccuracy: 0,
         speed: 1,
         speedAccuracy: 0,
@@ -83,6 +83,44 @@ void main() {
     expect(lines.where((m) => m['ev'] == 'walk.data'), hasLength(1));
     await positions.close();
   });
+
+  // signlamp 쪽은 키가 있어야 요청한다: --dart-define=GG_KEY=x 로 돌릴 때만 시험.
+  for (final (failing, skip) in [
+    ('/openapi/tn_pubr_public_crosswalk_api', false),
+    ('/Signlamp', kGgKey.isEmpty),
+  ]) {
+    test('T254: $failing만 실패하면 그쪽만 다시 받고, 받은 쪽은 그대로 둔다', () async {
+      var down = true;
+      final calls = <String>[];
+      WalkInfoService.debugPositionSource = () => const Stream<Position>.empty();
+      WalkInfoService.debugHttpGet = (uri, headers) async {
+        if (uri.path == '/tmap/geo/reversegeocoding') {
+          return {
+            'addressInfo': {'city_do': '경기도', 'gu_gun': failing}
+          };
+        }
+        calls.add(uri.path);
+        if (down && uri.path == failing) throw const HttpException('HTTP 500');
+        return <String, dynamic>{}; // 0건으로 성공.
+      };
+      final w = WalkInfoService.instance;
+      await w.refreshArea(lat0, lon0);
+      expect(calls, contains(failing));
+      calls.clear();
+      down = false;
+      await w.refreshArea(lat0, lon0);
+      expect(calls, [failing]);
+      calls.clear();
+      await w.refreshArea(lat0, lon0);
+      expect(calls, isEmpty);
+      final data = EventLog.instance.earlyLines
+          .map((l) => jsonDecode(l) as Map<String, dynamic>)
+          .where((m) => m['ev'] == 'walk.data')
+          .toList();
+      final key = failing == '/Signlamp' ? 'signlamp' : 'std';
+      expect(data.map((m) => m[key]), [null, 0]);
+    }, skip: skip);
+  }
 
   test('5번: 경로 응답을 기다리는 사이 안내를 끝내면 늦은 응답을 버린다', () async {
     final positions = StreamController<Position>();
@@ -136,6 +174,83 @@ void main() {
     await positions.close();
     await fb.dispose();
   });
+
+  // 북쪽 경로에서 동쪽으로 걸으면 30m 전(25m)에 다시 찾고, 북쪽을 보면 찾지 않는다.
+  for (final (heading, n) in [(90.0, 1), (0.0, 0)]) {
+    test('T254: 진행 방향 $heading도로 옆 25m까지 멀어지면 재탐색 $n번', () async {
+      final positions = StreamController<Position>();
+      WalkInfoService.debugPositionSource = () => positions.stream;
+      WalkInfoService.debugHttpGet = (uri, headers) async =>
+          uri.path == '/tmap/routes/pedestrian' ? geo : <String, dynamic>{};
+      final fb = FeedbackService();
+      final w = WalkInfoService.instance;
+      expect(await w.start(fb), isNull);
+      positions.add(at(30));
+      await pumpEventQueue();
+      expect(await w.startRouteTo(dest), isNull);
+      for (final (eastM, wait) in [(5.0, 4100), (15.0, 4100), (25.0, 0)]) {
+        positions.add(at(30, eastM: eastM, heading: heading));
+        await Future<void>.delayed(Duration(milliseconds: wait));
+      }
+      await pumpEventQueue();
+      expect(
+          EventLog.instance.earlyLines
+              .map((l) => jsonDecode(l) as Map<String, dynamic>)
+              .where((m) => m['ev'] == 'walk.offroute'),
+          hasLength(n));
+      await w.stop();
+      await positions.close();
+      await fb.dispose();
+    });
+  }
+
+  // T254: 반경 검색이 오류(204 추정)거나 이름 맞는 곳이 없으면 전국 검색으로 넘어간다.
+  for (final (nearName, reqs, first) in [
+    ('스타필드 안성', 1, '스타필드 안성'),
+    ('김밥집', 2, '김밥집'),
+    (null, 2, '스타필드 서울'),
+  ]) {
+    test('T254: 가까운 결과가 $nearName이면 요청 $reqs번', () async {
+      final positions = StreamController<Position>();
+      final queries = <Map<String, String>>[];
+      Map<String, dynamic> poi(String name, double northM) => {
+            'searchPoiInfo': {
+              'pois': {
+                'poi': [
+                  {
+                    'name': name,
+                    'frontLat': '${lat0 + northM / 110540}',
+                    'frontLon': '$lon0'
+                  }
+                ]
+              }
+            }
+          };
+      WalkInfoService.debugPositionSource = () => positions.stream;
+      WalkInfoService.debugHttpGet = (uri, headers) async {
+        if (uri.path != '/tmap/pois') return <String, dynamic>{};
+        queries.add(uri.queryParameters);
+        if (!uri.queryParameters.containsKey('radius')) {
+          return poi('스타필드 서울', 65000);
+        }
+        if (nearName == null) throw const HttpException('HTTP 204');
+        return poi(nearName, 1100);
+      };
+      final w = WalkInfoService.instance;
+      expect(await w.start(FeedbackService()), isNull);
+      positions.add(at(0));
+      await pumpEventQueue();
+      final r = await w.searchPlaces('스타필드');
+      expect(r.why, isNull);
+      expect(r.places.first.name, first);
+      expect(queries, hasLength(reqs));
+      expect(queries.first, containsPair('searchtypCd', 'R'));
+      expect(queries.first, containsPair('radius', '33'));
+      expect(queries.first, containsPair('centerLat', '$lat0'));
+      expect(queries.first, containsPair('centerLon', '$lon0'));
+      await positions.close();
+    });
+  }
 
   test('T246: routeFix는 경로 안내 중에만 있고 마지막 위치를 준다', () async {
     final positions = StreamController<Position>();
