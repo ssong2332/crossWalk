@@ -66,6 +66,8 @@ class FloorGrid {
 class FloorLine {
   const FloorLine(this.n, this.len, this.axis, this.k, this.row, this.start,
       this.total, this.near, this.lit, this.mid);
+
+  /// 초록은 [lit]이 줄 둘레 초록 칸의 평균 밝기, [mid]가 줄 ±10칸 안의 초록 칸 수다.
   static const none = FloorLine(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
   final int n, len, axis, k, row, start, total, near, lit, mid;
   List<int> get values => [n, len, axis, k, row, start, total, near, lit, mid];
@@ -92,14 +94,25 @@ class FloorSignalFrame {
         // 뒤 조건: 길게 끊겨 보이는 띠. 둘레에 다른 초록이 거의 없을 때만(빨강과 같은 식).
         ((10 * g.n >= 6 * g.len && 2 * g.near >= g.total) ||
             (g.n >= 45 && 2 * g.n >= g.len && 10 * g.near >= 9 * g.total)) &&
-        r.n < 15;
+        r.n < 15 &&
+        // 칠한 초록 바닥은 어둡거나, 넓은데 빛나지 않는다(실제 넓은 초록불은 107 이상).
+        g.lit >= 70 &&
+        (g.mid <= 8 * g.len || g.lit >= 100);
     return isGreen ? 'G' : '';
   }
 
   /// 기록용 — [color]가 쓰는 값만.
   Map<String, Object?> get log => {
         'r': [red.n, red.len, red.axis, red.total, red.near, red.lit, red.mid],
-        'g': [green.n, green.len, green.axis, green.total, green.near],
+        'g': [
+          green.n,
+          green.len,
+          green.axis,
+          green.total,
+          green.near,
+          green.lit,
+          green.mid
+        ],
         'm': mean,
       };
 }
@@ -114,11 +127,13 @@ FloorSignalFrame judgeFloorSignal(FloorGrid g) {
   final mean = sum ~/ y.length;
   final dark = mean <= 125;
   final red = Uint8List(h * w), green = Uint8List(h * w), lit = Uint8List(h * w);
+  final wide = Uint8List(h * w); // 양옆과 비교하지 않은 초록
   for (var r = 0; r < h; r++) {
     for (var c = 0; c < w; c++) {
       final i = r * w + c;
       final vr = cr[i], vb = cb[i];
       if (5 * y[i] + 7 * (vr - 128) >= 1100) lit[i] = 1;
+      if (vr <= 96 && vb >= 120 && 2 * (128 - vr) >= 3 * (vb - 128)) wide[i] = 1;
       if (r < 60) continue; // 위쪽은 간판·건너편 신호등
       if ((vr >= 160 &&
               (vr >= 180 || vr - 128 >= 2 * (128 - vb)) &&
@@ -126,17 +141,33 @@ FloorSignalFrame judgeFloorSignal(FloorGrid g) {
           (dark && y[i] >= 225 && _peak(y, r, c, 60, 1) && _redHalo(cr, r, c))) {
         red[i] = 1;
       }
-      if (r >= 72 &&
-          vr <= 96 &&
-          vb >= 120 &&
-          2 * (128 - vr) >= 3 * (vb - 128) &&
-          _peak(cr, r, c, 16, -1)) {
+      if (r >= 72 && wide[i] == 1 && _peak(cr, r, c, 16, -1)) {
         green[i] = 1;
       }
     }
   }
   return FloorSignalFrame(
-      _feature(red, lit), _feature(green, null), mean);
+      _feature(red, lit), _paint(_feature(green, null), green, wide, y), mean);
+}
+
+/// 초록 줄의 [FloorLine.lit]·[FloorLine.mid]를 채운다(가로줄만 — 세로 초록은 쓰지 않는다).
+FloorLine _paint(FloorLine g, Uint8List green, Uint8List wide, Uint8List y) {
+  if (g.n == 0 || g.axis == 1) return g;
+  const h = FloorGrid.rows, w = FloorGrid.cols;
+  int lineAt(int x) => ((g.k * (x - w ~/ 2) + 4) >> 3) + g.row + 1;
+  var sum = 0, near = 0, count = 0;
+  for (var i = 0; i < green.length; i++) {
+    if (green[i] == 0 || (i ~/ w - lineAt(i % w)).abs() > 8) continue;
+    sum += y[i];
+    near++;
+  }
+  for (var x = g.start; x < g.start + g.len; x++) {
+    for (var r = lineAt(x) - 10; r <= lineAt(x) + 10; r++) {
+      if (r >= 0 && r < h) count += wide[r * w + x];
+    }
+  }
+  return FloorLine(g.n, g.len, g.axis, g.k, g.row, g.start, g.total, g.near,
+      near == 0 ? 0 : sum ~/ near, count);
 }
 
 /// 위아래 또는 좌우 양쪽 5칸(또는 12칸) 떨어진 곳보다 모두 [k] 이상 큰가([sign] -1이면 작은가).
