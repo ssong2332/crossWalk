@@ -192,6 +192,64 @@ void main() {
       expect(w.hud.hideWhy, 'compass');
     });
 
+    test('T257: 그리던 중 나침반이 잠깐 흔들리면 흐리게 이어 그리고, 길어지면 끈다', () {
+      final w = Walk()..see();
+      expect(w.settle()!.alpha, closeTo(1, 0.01));
+      for (var i = 0; i < 15; i++) {
+        w.hud.addCompass(i.isEven ? 25 : -25);
+      }
+      w.see();
+      expect(w.hud.hideWhy, isNull);
+      expect(w.hud.holdWhy, 'compass');
+      expect(w.draw()!.alpha, inInclusiveRange(0.5, 0.85));
+      for (var i = 0; i < 4; i++) {
+        w.see();
+      }
+      expect(w.hud.hideWhy, 'compass', reason: '마지막으로 믿은 뒤 1.5초');
+      expect(w.settle(), isNull);
+      // 다시 믿을 수 있으면 바로 나타난다.
+      for (var i = 0; i < 15; i++) {
+        w.hud.addCompass(0);
+      }
+      w.see();
+      expect(w.hud.holdWhy, isNull);
+      expect(w.settle()!.alpha, closeTo(1, 0.01));
+    });
+
+    test('T257: 새 경로를 받으면 옛 길을 이어 그리지 않는다', () {
+      final w = Walk()..see();
+      expect(w.settle(), isNotNull);
+      w.hud.setFix(routeOf([(0, 0), (200, 0)]), const Vec(20, 0), 5, 0, w.now);
+      expect(w.hud.hideWhy, 'route');
+      expect(w.settle(), isNull);
+    });
+
+    test('T257: 나침반이 바뀌면 길은 천천히 돌고, 아주 크게 바뀌면 바로 바뀐다', () {
+      double aim(Walk w) {
+        final g = w.draw()!.line.firstWhere((g) => g.magnitude >= 5);
+        return math.atan2(g.x, g.y) * 180 / math.pi;
+      }
+
+      for (final (turn, limit) in [(-24.0, 12.0), (-80.0, 60.0)]) {
+        final w = Walk()..see();
+        w.settle();
+        expect(aim(w).abs(), lessThan(2));
+        for (var i = 0; i < 15; i++) {
+          w.hud.addCompass(turn);
+        }
+        w.see();
+        // 한 번에 도는 양은 직전 결과 뒤 최대 0.5초어치(7.5도) — 막지 않으면 24도쯤.
+        final a = aim(w);
+        turn < -45
+            ? expect(a, greaterThan(limit))
+            : expect(a, inInclusiveRange(4, limit));
+        for (var i = 0; i < 12; i++) {
+          w.see();
+        }
+        expect(aim(w), greaterThan(15), reason: '끝내 새 방향으로 간다');
+      }
+    });
+
     test('몸을 돌리는 것은 나침반 흔들림이 아니다', () {
       final w = Walk();
       final u = tilted(12);
