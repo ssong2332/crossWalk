@@ -224,29 +224,23 @@ void main() {
       expect(w.settle(), isNull);
     });
 
-    test('T257: 나침반이 바뀌면 길은 천천히 돌고, 아주 크게 바뀌면 바로 바뀐다', () {
-      double aim(Walk w) {
-        final g = w.draw()!.line.firstWhere((g) => g.magnitude >= 5);
-        return math.atan2(g.x, g.y) * 180 / math.pi;
-      }
-
-      for (final (turn, limit) in [(-24.0, 12.0), (-80.0, 60.0)]) {
+    test('T257: 나침반이 24도 틀려도 길은 본 바닥을 따르고, 60도 넘게 어긋나면 바로 지운다', () {
+      for (final (turn, why) in [
+        (-24.0, isNull),
+        (-80.0, anyOf('apart', 'branch')),
+      ]) {
         final w = Walk()..see();
         w.settle();
-        expect(aim(w).abs(), lessThan(2));
         for (var i = 0; i < 15; i++) {
           w.hud.addCompass(turn);
         }
-        w.see();
-        // 한 번에 도는 양은 직전 결과 뒤 최대 0.5초어치(7.5도) — 막지 않으면 24도쯤.
-        final a = aim(w);
-        turn < -45
-            ? expect(a, greaterThan(limit))
-            : expect(a, inInclusiveRange(4, limit));
-        for (var i = 0; i < 12; i++) {
+        for (var i = 0; i < 4; i++) {
           w.see();
+          expect(w.hud.hideWhy, why);
         }
-        expect(aim(w), greaterThan(15), reason: '끝내 새 방향으로 간다');
+        if (turn < -45) continue;
+        final aim = GroundSee.aheadDeg(w.draw()!.line)!;
+        expect(aim.abs(), lessThan(8), reason: '전에는 24도쯤 돌아갔다');
       }
     });
 
@@ -264,7 +258,8 @@ void main() {
       expect(p.heading, closeTo(90, 2));
       expect(p.up.z, closeTo(u.z, 0.01));
       w.see();
-      expect(w.hud.hideWhy, isNull);
+      // 경로와 90도 어긋난 쪽을 보고 있으니 그리지 않지만, 나침반 탓은 아니다.
+      expect(w.hud.hideWhy, 'apart');
     });
 
     test('위치가 나쁘거나, 걷는데 위치가 안 오면 숨긴다', () {

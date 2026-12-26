@@ -196,12 +196,13 @@ class GroundHud {
   /// 꺼진 시간의 중앙이 1.05초였다. 그 기록에 대 보면 1초로는 켜짐 중앙 2.2초,
   /// 1.5초로는 3.5초다. 길수록 틀린 방향을 오래 그릴 수 있어 더 늘리지 않는다.
   static const holdFor = Duration(milliseconds: 1500);
-  static const _holdable = {'compass', 'surface', 'surface_old'};
-
-  /// T257: 길이 땅에 대해 도는 빠르기 상한(도/초). 이보다 크게([_easeMaxDeg] 넘게) 바뀌면
-  /// 꺾는 곳을 지났거나 틀렸던 것이므로 천천히 돌리지 않고 바로 바꾼다.
-  static const _easeDegPerS = 15.0;
-  static const _easeMaxDeg = 45.0;
+  /// 카메라와 지도가 어긋난 것(`apart`·`branch`)은 이어 그리지 않는다.
+  static const _holdable = {
+    'compass',
+    'surface',
+    'surface_old',
+    'floor'
+  };
 
   /// 걷는데 위치가 이만큼 안 오면 숨긴다.
   static const _fixTtl = Duration(seconds: 10);
@@ -348,8 +349,10 @@ class GroundHud {
     final p = _see.pick(route, est, heading, _acc, comp.spread);
     if (!p.visible) return _halt(p.hideWhy!, keep: true);
     if (_shaky) return _halt('surface', keep: true);
-    final line = _ease(_see.refine(p.line, math.min(12, p.ghost)), now);
-    _shown = [for (final g in line) _see.toBoard(g)];
+    // T257: 선의 바탕은 카메라가 본 바닥이고, 지도 길은 갈래만 고른다.
+    final seen = _see.follow(p.line);
+    if (seen.line == null) return _halt(seen.why!, keep: true);
+    _shown = [for (final g in seen.line!) _see.toBoard(g)];
     _ghost = p.ghost / kPathStepM;
     _dest = p.dest;
     _planAlpha = p.alpha;
@@ -371,30 +374,6 @@ class GroundHud {
   }
 
   bool _heldTooLong(DateTime now) => now.difference(_goodAt!) >= holdFor;
-
-  /// T257: 그리던 길에서 새 길 [line](지금 몸 기준)로 천천히 돌린다.
-  List<Vec> _ease(List<Vec> line, DateTime now) {
-    final last = _goodAt;
-    if (hideWhy != null || last == null) return line;
-    final from = _aheadDeg([for (final b in _shown) _see.fromBoard(b)]);
-    final to = _aheadDeg(line);
-    if (from == null || to == null) return line;
-    final d = angleDiff(to, from);
-    final most = _easeDegPerS * math.min(_seconds(last, now), 0.5);
-    if (d.abs() <= most || d.abs() > _easeMaxDeg) return line;
-    final back = d - d.sign * most;
-    return [for (final g in line) toGround(g, back)];
-  }
-
-  /// 5m 앞 길이 보이는 쪽(도). 길이 거기까지 없으면 null.
-  static double? _aheadDeg(List<Vec> line) {
-    for (final g in line) {
-      if (g.y > 0 && g.magnitude >= 5) {
-        return math.atan2(g.x, g.y) * 180 / math.pi;
-      }
-    }
-    return null;
-  }
 
   /// 지난번 뒤로 걸은 만큼 옮긴다. 걸음 센서 대신 GPS 속도와 '서 있음' 판단을 쓴다.
   void _advance(DateTime now, bool still) {

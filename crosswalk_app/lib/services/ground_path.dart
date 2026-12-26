@@ -19,9 +19,9 @@ const double kPathFarM = 40;
 /// 선의 점 간격(m).
 const double kPathStepM = 0.25;
 
-/// 나침반 퍼짐이 이보다 크면 그리지 않는다(도). [kCompassMaxSpreadDeg](25)보다 엄격하다 —
-/// 화면 위 길은 미니맵보다 방향이 틀린 것이 크게 보인다.
-const double kPathMaxSpreadDeg = 15;
+/// 나침반 퍼짐이 이보다 크면 그리지 않는다(도). T257 전에는 15로 더 엄격했다 — 이제 선은
+/// 카메라가 본 바닥을 따르고 나침반은 갈래만 고르므로 미니맵과 같은 값을 쓴다.
+const double kPathMaxSpreadDeg = kCompassMaxSpreadDeg;
 
 /// 발 앞에서 경로로 합쳐지는 거리(m).
 const double _joinM = 3.5;
@@ -169,7 +169,7 @@ class GroundRoute {
     if (fix.d > kOffRouteM) return const GroundPlan.hide('off_route');
     if (acc > kOffRouteMaxAccuracyM) return const GroundPlan.hide('gps');
     if (spread > kPathMaxSpreadDeg) return const GroundPlan.hide('compass');
-    final alpha = (1 - 0.3 * math.max((acc - 8) / 17, (spread - 8) / 7))
+    final alpha = (1 - 0.3 * math.max((acc - 8) / 17, (spread - 8) / 17))
         .clamp(0.7, 1.0);
     var s = fix.s;
     // 코너가 자리 오차 안이면 몸이 보는 쪽으로 코너 앞인지 뒤인지 정한다.
