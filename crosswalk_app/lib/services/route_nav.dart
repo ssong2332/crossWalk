@@ -305,6 +305,9 @@ class NavGuide {
   final _pre = <int>{};
   final _at = <int>{};
 
+  /// T257: 횡단 뒤에 한 번 더 예고한 안내점 번호.
+  final _preAgain = <int>{};
+
   /// T257: 카메라로 다 건넌 것을 본 횡단보도 안내점 번호.
   final _crossed = <int>{};
 
@@ -324,10 +327,15 @@ class NavGuide {
   /// 이번 위치에서 말할 문장. 횡단 중이면 보류(표시하지 않으므로 다음 위치에서
   /// 남은 거리로 다시 정한다 — 늦은 말을 쌓지 않는다).
   /// [heading]: 지금 몸이 보는 방위(나침반). 있으면 지점 안내를 시계 방향으로.
-  /// [afterCrossing](T257): 카메라가 횡단이 끝났다고 본 순간. 이미 안내한 횡단보도는 GPS가
-  /// 아직 그 둘레여도 지난 것으로 치고, 다음 안내점은 전에 예고했어도 한 번 더 말한다.
+  /// [afterCrossing](T257): 카메라가 횡단이 끝났다고 본 순간. 다음 안내점은 전에 예고했어도
+  /// 한 번만 더 말한다. [crossed]: 그 끝이 '다 건넘'이면 true — 이미 안내한 횡단보도는 GPS가
+  /// 아직 그 둘레여도 지난 것으로 친다. 연석에서 잘못 시작한 횡단이 풀린 것(none)이면 아직
+  /// 안 건넜으므로 그 횡단보도에 머문다.
   String? message(double s, AppLanguage lang,
-      {bool onCrosswalk = false, double? heading, bool afterCrossing = false}) {
+      {bool onCrosswalk = false,
+      double? heading,
+      bool afterCrossing = false,
+      bool crossed = false}) {
     // T241: 도착도 횡단 중에는 말하지 않는다(말하면서 안내를 끝내 버린다).
     if (arrived || onCrosswalk) return null;
     if (geo.length - s <= kArriveM) {
@@ -339,7 +347,7 @@ class NavGuide {
       if (turnPhrase(g.turnType, lang) == null) continue;
       final ahead = g.s - s;
       if (ahead < -kPassedM || _crossed.contains(i)) continue;
-      if (afterCrossing &&
+      if (crossed &&
           ahead <= kTurnAtM &&
           isCrosswalkType(g.turnType) &&
           _at.contains(i)) {
@@ -354,7 +362,7 @@ class NavGuide {
         asking = i;
         return _atText(g, _clock(g, heading), lang);
       }
-      if (ahead <= kTurnPreM && (_pre.add(i) || afterCrossing)) {
+      if (ahead <= kTurnPreM && (_pre.add(i) || afterCrossing && _preAgain.add(i))) {
         lastPre = i;
         return turnPreMessage(ahead, g.turnType, lang);
       }
@@ -371,7 +379,10 @@ class NavGuide {
   }
 
   /// T257: 예고 [i]를 말하지 못했다 — 다음에 다시 정한다.
-  void redoPre(int i) => _pre.remove(i);
+  void redoPre(int i) {
+    _pre.remove(i);
+    _preAgain.remove(i);
+  }
 
   int? _clock(GuidePoint g, double? heading) => heading == null
       ? null

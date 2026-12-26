@@ -99,6 +99,7 @@ void main() {
       expect(n.preNow(n.lastPre!, 80, ko), '20미터 앞 왼쪽');
       expect(n.preNow(n.lastPre!, 101, ko), isNull, reason: '이미 지났다');
       expect(n.message(75, ko), isNull);
+      expect(n.message(75, ko, afterCrossing: true), isNull, reason: '한 번만 더');
       n.redoPre(n.lastPre!);
       expect(n.message(76, ko), '20미터 앞 왼쪽', reason: '말하지 못한 예고는 다시');
       expect(n.message(40, ko, afterCrossing: true), isNull, reason: '40m 밖');
@@ -114,10 +115,13 @@ void main() {
       final n = NavGuide(g);
       expect(n.message(62, ko), '경로상 횡단보도 근처');
       // 안내하지 않은 횡단보도는 지난 것으로 치지 않는다(이어지는 두 번째 횡단일 수 있다).
-      expect(NavGuide(g).message(68, ko, afterCrossing: true), '경로상 횡단보도 근처');
+      expect(NavGuide(g).message(68, ko, afterCrossing: true, crossed: true),
+          '경로상 횡단보도 근처');
       n.finishAt(n.asking!);
       expect(n.message(68, ko), isNull);
-      expect(n.message(68, ko, afterCrossing: true), '30미터 앞 왼쪽');
+      // 연석에서 잘못 시작한 횡단이 말없이 풀린 것이면 아직 안 건넜다 — 꺾기를 말하지 않는다.
+      expect(n.message(68, ko, afterCrossing: true), isNull);
+      expect(n.message(68, ko, afterCrossing: true, crossed: true), '30미터 앞 왼쪽');
       expect(n.message(69, ko), isNull);
       expect(n.message(90, ko), '경로는 왼쪽');
     });

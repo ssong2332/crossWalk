@@ -401,7 +401,8 @@ class WalkInfoService {
     final msg = nav.message(s, fb.language,
         onCrosswalk: fb.onCrosswalk,
         heading: h.src == 'compass' ? h.heading : null,
-        afterCrossing: afterCrossing);
+        afterCrossing: afterCrossing,
+        crossed: afterCrossing && fb.justCrossed);
     if (msg == null) return false;
     // 기록에는 위치를 남기지 않는다(docs/EventLog.md).
     EventLog.instance.log('walk.turn', {

@@ -2453,6 +2453,9 @@ class FeedbackService {
       _lastRawClass == 'left' ||
       _lastRawClass == 'right';
 
+  /// T257: 마지막 판정이 '다 건넘'인가. [onLeftCrosswalk]에서 '건넘 없이 풀림'과 가른다.
+  bool get justCrossed => _lastRawClass == 'crossed';
+
   /// T198: 경로 안내("N미터 앞 횡단보도", "목적지 근처") — 1회성 사실이라 P1.
   /// T207 ①: [userRequested]면 사용자가 요청한 낭독(검색 목록)이라 무음 예산 밖이다.
   /// T231: [supersedes]면 재생 중·대기 중인 P1(검색 목록 낭독 등)을 끊고 대신한다
