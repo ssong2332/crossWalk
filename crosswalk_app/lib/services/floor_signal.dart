@@ -263,7 +263,7 @@ class FloorSignalCue {
   final int at;
 }
 
-/// 시간·상태 규칙. '앞에 횡단보도'(approach)와, 거기서 none·무판정으로 떨어진 지 5초까지만 본다.
+/// 시간·상태 규칙. '앞에 횡단보도'(approach)와, 거기서 none으로 떨어진 지 5초까지만 본다.
 ///
 /// - 확정: 같은 색이 0.9초 이상, 3장 이상. 다른 색이 섞이면 처음부터.
 /// - 빈 장: 빨강은 1.6초까지 이어 준다. **초록은 한 장이라도 비면 처음부터** — 깜빡이는
@@ -302,6 +302,7 @@ class FloorSignal {
   int _runAt = 0, _runSeen = 0, _runN = 0;
   String? _said;
   int _saidSeen = 0;
+  List<int> _seen = [0, 0, 0]; // 지난 기록 뒤 빨강·초록·빈 장 수
 
   /// 프레임마다 부른다. [read]는 판정할 때만 불린다(꺼짐·상태 밖이면 픽셀을 읽지 않음).
   /// 새로 확정된 색이 있으면 돌려준다. [blocked]는 판정하지 못하는 까닭(0.6배·가로 등).
@@ -337,7 +338,7 @@ class FloorSignal {
       _leftAt = null;
       return true;
     }
-    if (!_open || (state != 'none' && state != 'nocall')) return false;
+    if (!_open || state != 'none') return false;
     return t - (_leftAt ??= t) <= leaveMs;
   }
 
@@ -351,10 +352,12 @@ class FloorSignal {
   /// 한 장의 판정을 시간 규칙에 넣는다([update]가 부른다. 시험에서는 직접).
   FloorSignalCue? add(FloorSignalFrame f, int t, {String? state, int? ms}) {
     final c = f.color;
+    _seen[c == 'R' ? 0 : c == 'G' ? 1 : 2]++;
     final raw = _rawAt;
     if (raw == null || t - raw >= 1000 || t < raw) {
       _rawAt = t;
-      log?.call('sig.raw', {'c': c, ...f.log, 'st': state, 'ms': ms});
+      log?.call('sig.raw', {'c': c, 'cnt': _seen, ...f.log, 'st': state, 'ms': ms});
+      _seen = [0, 0, 0];
     }
     if (_said != null && t - _saidSeen > forgetMs) {
       log?.call('sig', {'act': 'lost', 'c': _said});
@@ -388,10 +391,15 @@ class FloorSignal {
     return FloorSignalCue(c, changed: c == 'G' && from == 'R', at: t);
   }
 
-  /// 말하기 직전 확인: [cue]의 색이 지금도 이어지는가(다른 색이 한 장이라도 보였으면 아님).
+  /// 말하기 직전 확인: [cue]의 색이 지금도 확정 조건만큼 이어지는가. 다른 색이 한 장이라도
+  /// 섞였으면 다시 0.9초·3장이 찰 때까지 아니다.
   bool isCurrent(FloorSignalCue cue, DateTime now) {
     final t = now.millisecondsSinceEpoch;
-    return _said == cue.color && _run == cue.color && t - _runSeen <= gapMs;
+    return _said == cue.color &&
+        _run == cue.color &&
+        _runN >= confirmFrames &&
+        _runSeen - _runAt >= confirmMs &&
+        t - _runSeen <= gapMs;
   }
 
   /// 말하지 못하고 버린 색 — 다시 보이면 새로 확정해 말하게 한다.

@@ -1036,7 +1036,7 @@ class _CameraScreenState extends State<CameraScreen>
     final now = DateTime.now();
     final wasOpen = _floorSignal.isOpen;
     final cue = _floorSignal.update(
-        _noCall ? 'nocall' : _guidanceLabel,
+        _noCall ? 'nocall' : _guidanceLabel, // 무판정이면 보지 않는다
         now,
         () => FloorGrid.fromYuv(
             width: image.width,
