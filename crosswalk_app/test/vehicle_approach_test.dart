@@ -16,15 +16,21 @@ void main() {
   const fov = VehicleApproach.hfovNormal;
 
   group('다가옴 판정', () {
-    test('1초 안에 넓이 1.25배 이상 커지면 알림(높이 ≥ 8%)', () {
+    test('1초 안에 높이 1.2배 이상 커지면 알림(높이 ≥ 8%)', () {
       final v = VehicleApproach();
       expect(v.update([box(0.5, 0.10)], at(0), gate: true, hfovDeg: fov), isNull);
-      final a = v.update([box(0.5, 0.115)], at(500), gate: true, hfovDeg: fov);
+      final a = v.update([box(0.5, 0.125)], at(500), gate: true, hfovDeg: fov);
       expect(a, isNotNull);
       expect(a!.kind, VehicleKind.car);
       expect(a.clock, 12);
-      expect(a.areaRatio, closeTo(1.3225, 1e-6));
-      expect(a.heightRatio, closeTo(0.115, 1e-9));
+      expect(a.areaRatio, closeTo(1.5625, 1e-6));
+      expect(a.heightRatio, closeTo(0.125, 1e-9));
+    });
+
+    test('높이 1.15배(종전 기준으로는 알림)는 알리지 않음 (T254)', () {
+      final v = VehicleApproach();
+      v.update([box(0.5, 0.20)], at(0), gate: true, hfovDeg: fov);
+      expect(v.update([box(0.5, 0.23)], at(500), gate: true, hfovDeg: fov), isNull);
     });
 
     test('커졌어도 높이가 8% 미만이면(먼 차 흔들림) 알리지 않음', () {
@@ -39,7 +45,7 @@ void main() {
       v.update([box(0.5, 0.10)], at(0), gate: true, hfovDeg: fov);
       v.update([box(0.5, 0.105)], at(900), gate: true, hfovDeg: fov);
       // 0ms 표본은 1초 창 밖 — 900ms 대비 1.25배 미만.
-      expect(v.update([box(0.5, 0.115)], at(1100), gate: true, hfovDeg: fov),
+      expect(v.update([box(0.5, 0.125)], at(1100), gate: true, hfovDeg: fov),
           isNull);
     });
 
@@ -68,7 +74,7 @@ void main() {
       v.update([box(0.5, 0.40)], at(0), gate: true, hfovDeg: fov);
       expect(v.update([box(0.5, 0.38)], at(300), gate: true, hfovDeg: fov),
           isNull);
-      // 0.42² / 0.38²(창 안 최소) = 1.22 — 커짐 규칙(1.25)엔 못 미치고 가까움 규칙으로.
+      // 0.42² / 0.38²(창 안 최소) = 1.22 — 커짐 규칙(높이 1.2배)엔 못 미치고 가까움 규칙으로.
       final a = v.update([box(0.5, 0.42)], at(600), gate: true, hfovDeg: fov);
       expect(a, isNotNull);
       expect(a!.areaRatio, closeTo(0.42 * 0.42 / (0.38 * 0.38), 1e-6));
@@ -241,6 +247,39 @@ void main() {
     });
   });
 
+  group('T247 다른 차로 이어짐', () {
+    test('폰을 돌려 옆 차 상자가 큰 차 상자로 이어져도 알리지 않음(12/24 12:59:01)', () {
+      final v = VehicleApproach();
+      const small = VehicleBox(2, 0.9, 0.50, 0.19, 0.81, 0.242);
+      const big = VehicleBox(7, 0.9, 0.53, 0.20, 0.91, 0.291);
+      expect(boxIoU(small, big), greaterThan(VehicleApproach.matchIoU));
+      v.update([small], at(0), gate: true, hfovDeg: fov, walking: true);
+      expect(v.update([big], at(300), gate: true, hfovDeg: fov, walking: true),
+          isNull);
+      // 큰 차가 그대로 서 있으면 뒤에도 조용하다.
+      expect(v.update([big], at(600), gate: true, hfovDeg: fov, walking: true),
+          isNull);
+    });
+
+    test('조금씩 커지는 진짜 차는 걷는 중에도 알림(12/24 12:59:16 비율)', () {
+      final v = VehicleApproach();
+      VehicleAlert? a;
+      for (final (ms, h) in [(0, 0.070), (300, 0.080), (600, 0.093), (900, 0.108)]) {
+        a = v.update([box(0.5, h)], at(ms), gate: true, hfovDeg: fov, walking: true);
+      }
+      expect(a, isNotNull);
+    });
+
+    test('오토바이는 한 번에 1.5배 넘게 커져도 알림(12/14 17:07:43 스쿠터)', () {
+      final v = VehicleApproach();
+      v.update([box(0.62, 0.103, cls: 3)], at(0),
+          gate: true, hfovDeg: fov, walking: true);
+      final a = v.update([box(0.67, 0.166, cls: 3)], at(300),
+          gate: true, hfovDeg: fov, walking: true);
+      expect(a!.kind, VehicleKind.motorcycle);
+    });
+  });
+
   group('차량 파악 모드', () {
     /// 처리 프레임마다 모드를 갱신하고, 켜져 있을 때만 검출기를 부른다(camera_screen과 같은 순서).
     int detectorCalls(VehicleMode m, List<(int, String)> frames) {
@@ -315,11 +354,11 @@ void main() {
 
     test('문구 한/영', () {
       expect(vehicleMessage(VehicleKind.car, 2, AppLanguage.ko),
-          '차가 다가옵니다, 2시 방향');
+          '차량 2시 접근');
       expect(vehicleMessage(VehicleKind.car, 2, AppLanguage.en),
           "Car approaching, 2 o'clock");
       expect(vehicleMessage(VehicleKind.motorcycle, 11, AppLanguage.ko),
-          '오토바이가 다가옵니다, 11시 방향');
+          '오토바이 11시 접근');
       expect(vehicleMessage(VehicleKind.bicycle, 12, AppLanguage.en),
           "Bicycle approaching, 12 o'clock");
     });
