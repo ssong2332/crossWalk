@@ -16,15 +16,21 @@ void main() {
   const fov = VehicleApproach.hfovNormal;
 
   group('다가옴 판정', () {
-    test('1초 안에 넓이 1.25배 이상 커지면 알림(높이 ≥ 8%)', () {
+    test('1초 안에 높이 1.2배 이상 커지면 알림(높이 ≥ 8%)', () {
       final v = VehicleApproach();
       expect(v.update([box(0.5, 0.10)], at(0), gate: true, hfovDeg: fov), isNull);
-      final a = v.update([box(0.5, 0.115)], at(500), gate: true, hfovDeg: fov);
+      final a = v.update([box(0.5, 0.125)], at(500), gate: true, hfovDeg: fov);
       expect(a, isNotNull);
       expect(a!.kind, VehicleKind.car);
       expect(a.clock, 12);
-      expect(a.areaRatio, closeTo(1.3225, 1e-6));
-      expect(a.heightRatio, closeTo(0.115, 1e-9));
+      expect(a.areaRatio, closeTo(1.5625, 1e-6));
+      expect(a.heightRatio, closeTo(0.125, 1e-9));
+    });
+
+    test('높이 1.15배(종전 기준으로는 알림)는 알리지 않음 (T254)', () {
+      final v = VehicleApproach();
+      v.update([box(0.5, 0.20)], at(0), gate: true, hfovDeg: fov);
+      expect(v.update([box(0.5, 0.23)], at(500), gate: true, hfovDeg: fov), isNull);
     });
 
     test('커졌어도 높이가 8% 미만이면(먼 차 흔들림) 알리지 않음', () {
@@ -39,7 +45,7 @@ void main() {
       v.update([box(0.5, 0.10)], at(0), gate: true, hfovDeg: fov);
       v.update([box(0.5, 0.105)], at(900), gate: true, hfovDeg: fov);
       // 0ms 표본은 1초 창 밖 — 900ms 대비 1.25배 미만.
-      expect(v.update([box(0.5, 0.115)], at(1100), gate: true, hfovDeg: fov),
+      expect(v.update([box(0.5, 0.125)], at(1100), gate: true, hfovDeg: fov),
           isNull);
     });
 
@@ -68,7 +74,7 @@ void main() {
       v.update([box(0.5, 0.40)], at(0), gate: true, hfovDeg: fov);
       expect(v.update([box(0.5, 0.38)], at(300), gate: true, hfovDeg: fov),
           isNull);
-      // 0.42² / 0.38²(창 안 최소) = 1.22 — 커짐 규칙(1.25)엔 못 미치고 가까움 규칙으로.
+      // 0.42² / 0.38²(창 안 최소) = 1.22 — 커짐 규칙(높이 1.2배)엔 못 미치고 가까움 규칙으로.
       final a = v.update([box(0.5, 0.42)], at(600), gate: true, hfovDeg: fov);
       expect(a, isNotNull);
       expect(a!.areaRatio, closeTo(0.42 * 0.42 / (0.38 * 0.38), 1e-6));

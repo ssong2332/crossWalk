@@ -556,6 +556,12 @@ class FeedbackService {
 
   static const _cooldownSeconds = 3;
 
+  /// T253(사용자 승인 2026-12-27): "앞에 횡단보도"만 이만큼 지나야 다시 말한다. 횡단 시작
+  /// 문이 거짓 진입을 approach로 낮춰 이 말이 늘었다(12/26 재생 12 → 21번, 20초면 18번).
+  /// 횡단이 시작되면 종전 3초로 — 바로 이어지는 다음 횡단보도는 새로 알려야 한다.
+  static const approachRepeat = Duration(seconds: 20);
+  bool _startedSinceApproachSaid = false;
+
   // T38: exposes whether TTS speech / vibration are currently active, so
   // the UI can show "음성 재생 중 / 진동 중" indicator pills. Read-only
   // ValueNotifiers (flutter/foundation, not a widget import) keep the
@@ -829,6 +835,9 @@ class FeedbackService {
   ) {
     final approachAt = _lastApproachAt;
     if (detectedClass == 'approach') _lastApproachAt = now;
+    if (DirectionResolver.isOnCrosswalk(detectedClass)) {
+      _startedSinceApproachSaid = true;
+    }
     // T157 A: 서 있어서 미뤄 둔 진입 안내 — 위에서 걸음이 시작되면 말하고, 위를
     // 벗어나면 버린다(버린 뒤에는 이번 판정을 평소대로 본다).
     final awaitAt = _entryAwaitWalkAt;
@@ -929,10 +938,14 @@ class FeedbackService {
     // T123: 같은 문장만 3초 안에 다시 말하지 않는다(떨림 방지). 다른 진행 안내는
     // 서로 막지 않는다.
     final last = _lastPhaseAt[message];
-    if (last != null && now.difference(last).inSeconds < _cooldownSeconds) {
+    final repeat = approaching && !_startedSinceApproachSaid
+        ? approachRepeat
+        : const Duration(seconds: _cooldownSeconds);
+    if (last != null && now.difference(last) < repeat) {
       return null;
     }
     _lastPhaseAt[message] = now;
+    if (approaching) _startedSinceApproachSaid = false;
     return message;
   }
 

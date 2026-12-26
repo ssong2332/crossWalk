@@ -475,6 +475,18 @@ void main() {
           reason: '앱을 켰을 때 이미 앞에 횡단보도가 있으면 알려야 한다');
     });
 
+    test('앞에 횡단보도는 20초 안에 다시 말하지 않고, 횡단이 시작되면 풀린다 (T253)', () {
+      final t0 = DateTime(2026, 12, 27, 12);
+      DateTime at(int s) => t0.add(Duration(seconds: s));
+      final s = FeedbackService();
+      expect(s.decidePhaseMessage('none', 'approach', at(0)), '앞에 횡단보도');
+      expect(s.decidePhaseMessage('none', 'approach', at(19)), isNull);
+      expect(s.decidePhaseMessage('none', 'approach', at(20)), '앞에 횡단보도');
+      s.decidePhaseMessage('approach', 'front', at(22));
+      expect(s.decidePhaseMessage('none', 'approach', at(30)), '앞에 횡단보도',
+          reason: '건넌 뒤 바로 이어지는 다음 횡단보도');
+    });
+
     // T93: 건넌 직후 approach 오검출(실기기 #10)에 "앞에 횡단보도"를 말하면
     // 안 되므로, 횡단보도 위 -> approach는 침묵한다.
     test('front/left/right -> approach는 안내하지 않는다 (T93)', () {
