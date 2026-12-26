@@ -94,7 +94,7 @@ void main() {
     test('못 믿을 때는 숨긴다', () {
       const at = Vec(0, 30);
       expect(route.plan(at, 0, 26, 3).hideWhy, 'gps');
-      expect(route.plan(at, 0, 5, 16).hideWhy, 'compass');
+      expect(route.plan(at, 0, 5, 26).hideWhy, 'compass');
       expect(route.plan(const Vec(40, 20), 0, 5, 3).hideWhy, 'off_route');
       expect(GroundRoute(routeOf([(0, 0)])).plan(at, 0, 5, 3).hideWhy, 'route');
     });
@@ -127,28 +127,83 @@ void main() {
       return out;
     }
 
-    test('왼쪽이 인도, 오른쪽이 차도면 길을 왼쪽 인도로 옮긴다', () {
+    /// 몸 기준 [deg]도로 곧게 뻗은 지도 길.
+    List<Vec> toward(double deg) => [
+          for (var i = 0; i < 160; i++)
+            fromGround(Vec(0, 0.9 + i * 0.25), deg)
+        ];
+
+    GroundSee seen(int Function(Vec g) kind) {
       final see = GroundSee()..reset(const Vec(0, 0), 5, 5);
       for (var i = 0; i < 4; i++) {
-        see.remember(view((g) => g.x < 0 ? GroundKind.walk : GroundKind.road));
+        see.remember(view(kind));
       }
-      see.survey();
-      final line = [for (var i = 0; i < 160; i++) Vec(0.3, 0.9 + i * 0.25)];
-      final out = see.refine(line);
-      expect(out.first.distanceTo(line.first), lessThan(0.3));
-      for (var i = 16; i < 44; i++) {
-        expect(out[i].x, lessThan(-0.4), reason: '점 $i');
+      return see..survey();
+    }
+
+    test('T257: 왼쪽이 인도, 오른쪽이 차도면 선이 왼쪽 인도를 따라간다', () {
+      final out = seen((g) => g.x < 0 ? GroundKind.walk : GroundKind.road)
+          .follow(toward(5))
+          .line!;
+      expect(out.first.distanceTo(const Vec(0, kPathNearM)), lessThan(0.3));
+      for (final g in out.where((g) => g.y > 4 && g.y < 7)) {
+        expect(g.x, lessThan(-0.4), reason: '$g');
       }
-      // 본 곳 너머는 원래 길로 돌아간다.
-      expect(out.last.x, closeTo(0.3, 0.3));
+      expect(out.length, greaterThan(120), reason: '7m 너머는 지도 길');
     });
 
-    test('인도가 안 보이면(골목) 그대로 둔다', () {
+    test('T257: 나침반이 30도 틀려도 곧은 인도를 벗어나지 않는다', () {
+      for (final off in const [-30.0, 30.0]) {
+        final out = seen((g) =>
+                g.x.abs() < 1.2 ? GroundKind.walk : GroundKind.road)
+            .follow(toward(off))
+            .line!;
+        for (final g in out.take(100)) {
+          expect(g.x.abs(), lessThan(1.2), reason: '$off $g');
+        }
+      }
+    });
+
+    test('T257: 지도가 갈라진 쪽이면 바닥이 이어질 때만 그 갈래, 아니면 안 그린다', () {
+      int fork(Vec g) => g.x.abs() < 1 ||
+              (toGround(g, 45).x.abs() < 1.2 && g.y > 1)
+          ? GroundKind.walk
+          : GroundKind.block;
+      // 45도 갈래는 지금 화면(좌우 26도) 밖이라 몸을 돌려 본 기억이 있어야 안다.
+      final see = GroundSee()
+        ..reset(const Vec(0, 0), 5, 5)
+        ..remember(view(fork))
+        ..move(0, 0, 45)
+        ..remember(view((g) => fork(fromGround(g, 45))))
+        ..move(0, 0, -45)
+        ..survey();
+      final out = see.follow(toward(45)).line!;
+      expect(GroundSee.aheadDeg(out), closeTo(45, 20));
+      expect(
+          seen((g) => g.x.abs() < 1 ? GroundKind.walk : GroundKind.block)
+              .follow(toward(45))
+              .why,
+          'branch');
+    });
+
+    test('T257: 옆 차도를 많이 봐 뒀어도 좁은 인도면 그린다', () {
       final see = GroundSee()..reset(const Vec(0, 0), 5, 5);
-      see.remember(view((_) => GroundKind.road));
+      for (var i = 0; i < 40; i++) {
+        see
+          ..move(0, 0.36, 0)
+          ..remember(view((g) =>
+              g.x.abs() < 0.8 ? GroundKind.walk : GroundKind.road));
+      }
       see.survey();
-      final line = [for (var i = 0; i < 160; i++) Vec(0, 0.9 + i * 0.25)];
-      expect(see.refine(line), same(line));
+      expect(see.follow(toward(0)).why, isNull);
+    });
+
+    test('T257: 60도 넘게 다르거나 걸을 바닥이 안 보이면 안 그린다', () {
+      expect(seen((_) => GroundKind.walk).follow(toward(75)).why, 'apart');
+      expect(seen((_) => GroundKind.road).follow(toward(0)).why, 'floor');
+      expect(seen((g) => g.y < 4 ? GroundKind.walk : GroundKind.block)
+              .follow(toward(0)).why,
+          'floor');
     });
 
     test('기억판은 몸을 돌리고 걸어도 지도 자리를 지킨다', () {
@@ -179,7 +234,7 @@ void main() {
       }
       expect(see.pos.x.abs(), lessThan(2.5));
       final p = see.pick(r, Vec(5, y), 0, 8, 5);
-      for (final g in see.refine(p.line).skip(8).take(36)) {
+      for (final g in see.follow(p.line).line!.skip(8).take(36)) {
         expect(g.x.abs(), lessThan(1.5));
       }
     });

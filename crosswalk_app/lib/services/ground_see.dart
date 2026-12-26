@@ -12,10 +12,10 @@ abstract final class GroundKind {
   static const block = 3;
 }
 
-/// T246: 카메라가 본 바닥(인도·차도·막힘)으로 자리와 방향을 바로잡고([correct]) 길을
-/// 인도 위로 옮긴다([refine]). 순수 계산이다.
+/// T246: 카메라가 본 바닥(인도·차도·막힘)으로 자리와 방향을 바로잡고([correct]), T257부터는
+/// 카메라가 본 바닥을 따라 길을 잇는다([follow]). 순수 계산이다.
 ///
-/// 순서: [move](움직일 때마다) → [remember] → [survey] → [correct] → [pick] → [refine].
+/// 순서: [move](움직일 때마다) → [remember] → [survey] → [correct] → [pick] → [follow].
 /// 숫자는 시뮬레이터 거리와 실제 거리 사진 28장으로 정했다. 폰에서는 재지 않았다.
 class GroundSee {
   GroundSee([int seed = 7]) : _rng = math.Random(seed);
@@ -54,6 +54,12 @@ class GroundSee {
   final _pw = Float64List(_pn);
   final _loc = Uint8List(nx * ny);
   final _cost = Float64List(nx * ny);
+
+  /// 칸마다 가장 가까운 차도·막힘까지 거리(m). [survey]가 채운다.
+  final _dist = Float64List(nx * ny);
+
+  /// T257(기록용): 마지막 [follow]에서 지도 길과 카메라 길이 5m 앞에서 향한 쪽(도).
+  double? mapDeg, camDeg;
   List<Vec> _last = [];
   int _choice = 0;
   final _slow = Float64List(4);
@@ -270,7 +276,7 @@ class GroundSee {
         _loc[iy * nx + ix] = _look(toBoard(_center(ix, iy)));
       }
     }
-    final d = Float64List(nx * ny)..fillRange(0, nx * ny, 9);
+    final d = _dist..fillRange(0, nx * ny, 9);
     for (var iy = 0; iy < ny; iy++) {
       for (var ix = 0; ix < nx; ix++) {
         if (_loc[iy * nx + ix] < GroundKind.road) continue;
@@ -353,113 +359,130 @@ class GroundSee {
         ghost: math.min(p.ghost, gps.ghost), dest: p.dest, alpha: gps.alpha);
   }
 
-  /// 옆 후보: -8~8칸.
-  static const _off = 8;
+  /// T257: 카메라가 본 바닥을 따라가는 앞 거리(줄 번호, 1~7m).
+  static const _r0 = 4, _r1 = 28;
 
-  /// 옆으로 옮기는 정도가 바뀌는 것을 싫어하는 값(클수록 곧다).
-  static const _bendCost = 1.5;
+  /// 몸 앞 좌우 1.5m 안에서 걸을 수 있는 곳이 이보다 적으면 따라가지 않는다. 더 넓게 보면
+  /// 기억판에 쌓인 옆 차도 때문에 좁은 인도에서 늘 못 그린다.
+  static const _minWalk = 0.35;
 
-  /// 꼭 필요하지 않으면 안 옮긴다.
-  static const _shiftCost = 0.1;
-
-  /// 길의 앞 [reach]m를 인도 위로 옮긴다. 자리마다 옆으로 0~2m만 밀되 가장자리에서
-  /// 떨어지고 곧게. 둘레에 인도가 안 보이면(골목) 그대로 둔다.
-  List<Vec> refine(List<Vec> line, [double reach = 12]) {
-    // 두 점(0.5m)마다 한 자리.
-    final n = math.min((reach / kPathStepM).floor(), line.length - 1) ~/ 2;
-    if (n < 5) {
-      _last = [];
-      return line;
-    }
-    const w = _off * 2 + 1;
-    final right = <Vec>[];
-    final cost = <Float64List>[];
+  /// T257: 카메라가 본 걸을 수 있는 바닥을 따라 앞으로 잇는다([survey] 뒤에). [map]은
+  /// 나침반으로 돌린 지도 길(지금 몸 기준)로, **어느 갈래인지 고르는 데만** 쓴다 — 걷는
+  /// 중 나침반은 중앙 8도, 횡단보도 앞에서는 60도까지 틀려 선을 당기면 옆으로 샜다(12/26).
+  ///
+  /// | 카메라 길과 지도 길의 각도 차 | 결과 |
+  /// |---|---|
+  /// | 35도 이하 | 카메라 길 |
+  /// | 35~60도 | 지도 쪽으로도 바닥이 이어지면(20도 안) 그 갈래, 아니면 `branch` |
+  /// | 60도 초과 | `apart` |
+  /// | 걸을 바닥이 적거나 앞이 막힘 | `floor` |
+  ///
+  /// 7m 너머는 지도 길을 카메라 길에 맞춰 돌려 잇는다. 못 정하면 까닭([why])만 준다.
+  ({List<Vec>? line, String? why}) follow(List<Vec> map) {
+    final want = aheadDeg(map);
+    mapDeg = want;
+    camDeg = null;
+    if (want == null) return (line: map, why: null); // 목적지가 5m 안.
     var seen = 0, walk = 0;
-    for (var i = 0; i <= n; i++) {
-      final j = i * 2;
-      final m = rightOf(unitVec(line[math.min(j + 2, line.length - 1)] -
-          line[math.max(j - 2, 0)]));
-      right.add(m);
-      final row = Float64List(w);
-      for (var o = 0; o < w; o++) {
-        final k = cellOf(line[j] + m * ((o - _off) * cell));
-        if (k >= 0) {
-          if (_loc[k] != GroundKind.none) seen++;
-          if (_loc[k] == GroundKind.walk) walk++;
-        }
-        row[o] = (k < 0 ? _kindCost[0] : _cost[k]) +
-            (o - _off).abs() * _shiftCost;
+    for (var iy = _r0; iy < _r1; iy++) {
+      for (var ix = nx ~/ 2 - 6; ix < nx ~/ 2 + 6; ix++) {
+        final k = _loc[iy * nx + ix];
+        if (k != GroundKind.none) seen++;
+        if (k == GroundKind.walk) walk++;
       }
-      cost.add(row);
     }
-    if (walk < seen * 0.25 || seen < 30) {
-      _last = [];
-      return line;
+    if (seen < 60 || walk < seen * _minWalk) return (line: null, why: 'floor');
+    var cam = _trace(null);
+    if (cam == null) return (line: null, why: 'floor');
+    camDeg = aheadDeg(cam);
+    var off = angleDiff(want, camDeg!);
+    if (off.abs() > 60) return (line: null, why: 'apart');
+    if (off.abs() > 35) {
+      cam = _trace(want);
+      if (cam == null) return (line: null, why: 'branch');
+      off = angleDiff(want, aheadDeg(cam)!);
+      if (off.abs() > 20) return (line: null, why: 'branch');
     }
-    final shift = _shifts(cost, n);
-    var out = <Vec>[];
-    for (var i = 0; i < line.length; i++) {
-      final f = i * 0.5;
-      final j = math.min(f.floor(), n);
-      // 본 곳 너머는 20m에 걸쳐 원래 길로 돌아간다.
-      final v = f < n
-          ? shift[j] + (shift[j + 1] - shift[j]) * (f - j)
-          : shift[n] * (1 - ((f - n) / 40).clamp(0.0, 1.0));
-      final m = f >= n && i < line.length - 1
-          ? rightOf(unitVec(line[i + 1] - line[i - 1]))
-          : lerpVec(right[j], right[math.min(j + 1, n)],
-              (f - j).clamp(0.0, 1.0));
-      out.add(line[i] + m * v);
+    final far = [for (final g in map) toGround(g, off)];
+    final from = far.indexWhere((g) => g.magnitude >= cam!.last.magnitude);
+    if (from >= 0) {
+      final shift = cam.last - far[from];
+      cam.addAll([for (final g in far.skip(from + 1)) g + shift]);
     }
+    var out = smoothLine(cam);
     if (_last.length > 8) {
       out = [for (var i = 0; i < out.length; i++) _steady(out[i], i)];
     }
     _last = [for (final g in out) toBoard(g)];
-    return out;
+    return (line: out, why: null);
   }
 
-  /// 자리마다 옆으로 밀 거리(m). 앞에서부터 값이 가장 싼 길을 찾고(동적 계획) 고르게 편다.
-  List<double> _shifts(List<Float64List> cost, int n) {
-    const w = _off * 2 + 1;
-    var acc = Float64List(w)..fillRange(0, w, 1000);
-    acc[_off] = 0; // 발 앞에서 시작
+  /// 5m 앞 길이 보이는 쪽(도). 길이 거기까지 없으면 null.
+  static double? aheadDeg(List<Vec> line) {
+    for (final g in line) {
+      if (g.y > 0 && g.magnitude >= 5) {
+        return math.atan2(g.x, g.y) * 180 / math.pi;
+      }
+    }
+    return null;
+  }
+
+  /// 발 앞에서 [_r1]줄까지 비용이 가장 싼 길. [want]가 있으면 그쪽(도)으로 당긴다.
+  /// 지나는 칸의 30% 넘게 차도·막힘·못 본 곳이면 null.
+  List<Vec>? _trace(double? want) {
+    final tan = want == null ? 0.0 : math.tan(want * math.pi / 180);
+    double x(int ix) => (ix + 0.5 - nx / 2) * cell;
+    var acc = Float64List(nx)..fillRange(0, nx, 1000);
+    for (var ix = 0; ix < nx; ix++) {
+      if (x(ix).abs() < 0.3) acc[ix] = 0;
+    }
     final from = <Int32List>[];
-    for (var i = 1; i <= n; i++) {
-      final next = Float64List(w);
-      final fr = Int32List(w);
-      for (var o = 0; o < w; o++) {
+    for (var iy = _r0; iy < _r1; iy++) {
+      final next = Float64List(nx);
+      final fr = Int32List(nx);
+      final aim = (iy + 0.5) * cell * tan;
+      for (var ix = 0; ix < nx; ix++) {
         var bv = double.infinity;
-        for (var z = math.max(o - 2, 0); z < math.min(o + 3, w); z++) {
-          final v = acc[z] + _bendCost * (z - o) * (z - o);
+        for (var z = math.max(ix - 2, 0); z < math.min(ix + 3, nx); z++) {
+          final v = acc[z] + 0.12 * (z - ix) * (z - ix);
           if (v < bv) {
             bv = v;
-            fr[o] = z;
+            fr[ix] = z;
           }
         }
-        next[o] = bv + cost[i][o];
+        final i = iy * nx + ix;
+        final edge = math.max(1 - _dist[i] / 0.9, 0.0);
+        next[ix] = bv +
+            (_loc[i] >= GroundKind.road
+                ? 3.0
+                : _loc[i] == GroundKind.none
+                    ? 0.5
+                    : 0.0) +
+            1.5 * edge * edge +
+            (want == null ? 0 : 0.12 * math.min((x(ix) - aim).abs(), 2.5));
       }
       acc = next;
       from.add(fr);
     }
-    var o = 0;
-    for (var z = 0; z < w; z++) {
-      if (acc[z] < acc[o]) o = z;
+    var ix = 0;
+    for (var z = 0; z < nx; z++) {
+      if (acc[z] < acc[ix]) ix = z;
     }
-    var sh = List<double>.filled(n + 1, 0);
-    for (var i = n; i > 0; i--) {
-      sh[i] = (o - _off) * cell;
-      o = from[i - 1][o];
+    final xs = List<double>.filled(_r1 - _r0, 0);
+    var bad = 0;
+    for (var iy = _r1 - 1; iy >= _r0; iy--) {
+      xs[iy - _r0] = x(ix);
+      final k = _loc[iy * nx + ix];
+      // 2m 앞까지는 화면 아래로 잘려 원래 안 보인다. 그 너머의 못 본 곳은 길이 아니다.
+      if (k >= GroundKind.road || (k == GroundKind.none && iy >= 8)) bad++;
+      ix = from[iy - _r0][ix];
     }
-    for (var k = 0; k < 10; k++) {
-      final s2 = [...sh];
-      for (var i = 1; i < n; i++) {
-        s2[i] = (sh[i - 1] + sh[i] * 2 + sh[i + 1]) * 0.25;
-      }
-      // 끝은 앞 방향 그대로 뻗게.
-      s2[n] = 0.5 * sh[n] + 0.5 * (2 * s2[n - 1] - s2[n - 2]);
-      sh = s2;
-    }
-    return sh;
+    if (bad > xs.length * 0.3) return null;
+    return [
+      const Vec(0, kPathNearM),
+      for (var i = 1; i < xs.length; i++)
+        Vec(xs[i], (i + _r0 + 0.5) * cell),
+    ];
   }
 
   /// 떨림 줄이기: 직전에 그린 길과 섞는다. 멀리 옮겨졌을수록 덜 섞는다(문턱을 두면

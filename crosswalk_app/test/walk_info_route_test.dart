@@ -278,13 +278,13 @@ void main() {
   });
 
   // T239: 시뮬 12/23 auto_m1_9 — hold가 풀릴 때 서 있어 새 위치가 없으면 안내가 안 나왔다.
-  // auto_m3_5 s1047 — 마지막 위치가 멀면(12m 밖) 예고를 내지 않고 다음 위치를 기다린다.
+  // T257: 12/26 17:28:32 — 꺾는 곳이 12m 밖이면 예고를 내고, 뒤의 지점 안내도 막지 않는다.
   for (final (after, lastM, said) in [
     ('none', 97.0, ['경로는 왼쪽']),
     ('crossed', 97.0, ['경로는 왼쪽']),
-    ('crossed', 82.0, <String>[]),
+    ('crossed', 82.0, ['20미터 앞 왼쪽']),
   ]) {
-    test('T239: 횡단이 $after로 끝나면 마지막 위치(${lastM}m)로 꺾기 안내만 다시 정한다', () async {
+    test('T239: 횡단이 $after로 끝나면 마지막 위치(${lastM}m)로 길 안내를 다시 정한다', () async {
       final turnGeo = {
         'features': [
           ...geo['features']!,
@@ -326,13 +326,40 @@ void main() {
       unawaited(fb.alert('none', 0.9));
       positions.add(at(100));
       await pumpEventQueue();
-      expect(turns(), ['경로는 왼쪽'], reason: '꺾기 안내는 한 번만 나온다');
+      expect(turns(), {...said, '경로는 왼쪽'}.toList(),
+          reason: '꺾기 안내는 한 번만 나온다');
+      // T257: 횡단이 시작·끝난 순간의 자리가 남는다.
+      final marks = EventLog.instance.earlyLines
+          .map((l) => jsonDecode(l) as Map<String, dynamic>)
+          .where((m) => m['ev'] == 'walk.pos' && m['why'] != null)
+          .toList();
+      expect(marks.map((m) => m['why']), ['cw_on', 'cw_off']);
+      expect(marks.first['s'], lastM.round());
+      expect(marks.first['age'], isNotNull);
 
       await w.stop();
       await positions.close();
       await fb.dispose();
     });
   }
+
+  test('T257: 다 건넌 말에 다음 길이 최소 간격 없이 이어지고, 보통 꺾기 안내는 기다린다', () async {
+    final fb = FeedbackService();
+    final now = DateTime.now();
+    fb.audioPolicy.markFinished(FeedbackPriority.p1, now, now);
+    List<Object?> spoken() => EventLog.instance.earlyLines
+        .map((l) => jsonDecode(l) as Map<String, dynamic>)
+        .where((m) => m['ev'] == 'say' && m['act'] == 'speakNow')
+        .map((m) => m['text'])
+        .toList();
+    fb.announceTurn('경로는 왼쪽', () => '경로는 왼쪽', ({required again}) {});
+    expect(spoken(), isEmpty, reason: '보통은 최소 간격을 기다린다');
+    fb.announceTurn('20미터 앞 왼쪽', () => '20미터 앞 왼쪽', ({required again}) {},
+        skipGap: true);
+    expect(spoken(), ['20미터 앞 왼쪽']);
+    await pumpEventQueue();
+    await fb.dispose();
+  });
 
   test('T241: 기다리던 꺾기 안내는 횡단에 들어가면 말하지 않고, 다 건너면 다시 정한다', () async {
     final turnGeo = {

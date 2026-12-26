@@ -192,6 +192,58 @@ void main() {
       expect(w.hud.hideWhy, 'compass');
     });
 
+    test('T257: 그리던 중 나침반이 잠깐 흔들리면 흐리게 이어 그리고, 길어지면 끈다', () {
+      final w = Walk()..see();
+      expect(w.settle()!.alpha, closeTo(1, 0.01));
+      for (var i = 0; i < 15; i++) {
+        w.hud.addCompass(i.isEven ? 25 : -25);
+      }
+      w.see();
+      expect(w.hud.hideWhy, isNull);
+      expect(w.hud.holdWhy, 'compass');
+      expect(w.draw()!.alpha, inInclusiveRange(0.5, 0.85));
+      for (var i = 0; i < 4; i++) {
+        w.see();
+      }
+      expect(w.hud.hideWhy, 'compass', reason: '마지막으로 믿은 뒤 1.5초');
+      expect(w.settle(), isNull);
+      // 다시 믿을 수 있으면 바로 나타난다.
+      for (var i = 0; i < 15; i++) {
+        w.hud.addCompass(0);
+      }
+      w.see();
+      expect(w.hud.holdWhy, isNull);
+      expect(w.settle()!.alpha, closeTo(1, 0.01));
+    });
+
+    test('T257: 새 경로를 받으면 옛 길을 이어 그리지 않는다', () {
+      final w = Walk()..see();
+      expect(w.settle(), isNotNull);
+      w.hud.setFix(routeOf([(0, 0), (200, 0)]), const Vec(20, 0), 5, 0, w.now);
+      expect(w.hud.hideWhy, 'route');
+      expect(w.settle(), isNull);
+    });
+
+    test('T257: 나침반이 24도 틀려도 길은 본 바닥을 따르고, 60도 넘게 어긋나면 바로 지운다', () {
+      for (final (turn, why) in [
+        (-24.0, isNull),
+        (-80.0, anyOf('apart', 'branch')),
+      ]) {
+        final w = Walk()..see();
+        w.settle();
+        for (var i = 0; i < 15; i++) {
+          w.hud.addCompass(turn);
+        }
+        for (var i = 0; i < 4; i++) {
+          w.see();
+          expect(w.hud.hideWhy, why);
+        }
+        if (turn < -45) continue;
+        final aim = GroundSee.aheadDeg(w.draw()!.line)!;
+        expect(aim.abs(), lessThan(8), reason: '전에는 24도쯤 돌아갔다');
+      }
+    });
+
     test('몸을 돌리는 것은 나침반 흔들림이 아니다', () {
       final w = Walk();
       final u = tilted(12);
@@ -206,7 +258,8 @@ void main() {
       expect(p.heading, closeTo(90, 2));
       expect(p.up.z, closeTo(u.z, 0.01));
       w.see();
-      expect(w.hud.hideWhy, isNull);
+      // 경로와 90도 어긋난 쪽을 보고 있으니 그리지 않지만, 나침반 탓은 아니다.
+      expect(w.hud.hideWhy, 'apart');
     });
 
     test('위치가 나쁘거나, 걷는데 위치가 안 오면 숨긴다', () {

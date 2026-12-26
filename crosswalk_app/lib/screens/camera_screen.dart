@@ -1461,7 +1461,7 @@ class _CameraScreenState extends State<CameraScreen>
 
   /// `hud` 기록: 마지막으로 남긴 상태와 때, 그 뒤로 돈 횟수와 가장 오래 걸린 ms.
   ({String? why, DateTime at})? _hudLogged;
-  int _hudRuns = 0, _hudMaxMs = 0;
+  int _hudRuns = 0, _hudMaxMs = 0, _hudHeld = 0;
 
   /// 횡단보도 화면·안내와 겹치지 않는 상태인가(노면 안내의 상태 게이트와 같다).
   bool get _groundPathAllowed =>
@@ -1516,6 +1516,7 @@ class _CameraScreenState extends State<CameraScreen>
       EventLog.instance.log('error', {'where': 'ground', 'msg': '$e'});
     }
     _hudRuns++;
+    if (_groundHud.holdWhy != null) _hudHeld++;
     _hudMaxMs = math.max(_hudMaxMs, pending.ms + clock.elapsedMilliseconds);
   }
 
@@ -1535,8 +1536,12 @@ class _CameraScreenState extends State<CameraScreen>
       'clash': double.parse(_groundHud.clash.toStringAsFixed(2)),
       'n': _hudRuns,
       'ms': _hudMaxMs,
+      if (_hudHeld > 0) 'held': _hudHeld,
+      if (_groundHud.compassSpread case final sp?) 'sp': sp.round(),
+      ..._groundHud.debugAim,
     });
     _hudRuns = 0;
+    _hudHeld = 0;
     _hudMaxMs = 0;
   }
 

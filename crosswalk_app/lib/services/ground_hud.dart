@@ -191,6 +191,14 @@ class GroundHud {
   static const _maskTtl = Duration(milliseconds: 1500);
   static const _boxTtl = Duration(milliseconds: 1000);
 
+  /// T257: 나침반·노면 인식이 잠깐 흔들리면 바로 끄지 않고, 마지막으로 믿은 길을 자이로로
+  /// 이만큼만 이어 그린다(점점 흐리게). 12/26에는 켜진 뒤 중앙 0.6초 만에 꺼졌고 나침반으로
+  /// 꺼진 시간의 중앙이 1.05초였다. 그 기록에 대 보면 1초로는 켜짐 중앙 2.2초,
+  /// 1.5초로는 3.5초다. 길수록 틀린 방향을 오래 그릴 수 있어 더 늘리지 않는다.
+  static const holdFor = Duration(milliseconds: 1500);
+  /// 카메라와 지도가 어긋난 것(`apart`·`branch`)과 앞에 걸을 바닥이 없는 것(`floor`)은 바로 지운다.
+  static const _holdable = {'compass', 'surface', 'surface_old'};
+
   /// 걷는데 위치가 이만큼 안 오면 숨긴다.
   static const _fixTtl = Duration(seconds: 10);
 
@@ -215,7 +223,26 @@ class GroundHud {
   /// 지금 숨긴 까닭(기록용). 그리고 있으면 null.
   String? hideWhy = 'start';
 
+  /// T257: 숨길 까닭이 생겼지만 [holdFor] 동안 이어 그리는 중이면 그 까닭(기록용).
+  String? holdWhy;
+  DateTime? _goodAt;
+
+  /// T257: 나침반 표본의 퍼짐(도, 기록용).
+  double? get compassSpread => circularStats(_compass)?.spread;
+
   double get clash => _see.clash;
+
+  /// T257(기록용): 지도 길·카메라 길이 향한 쪽(도), 카메라로 바로잡은 방위(도)와
+  /// 자리(m, GPS에서 옮긴 거리)·그 퍼짐(m). 좌표는 없다.
+  Map<String, Object?> get debugAim => {
+        if (_see.mapDeg case final m?) 'map': m.round(),
+        if (_see.camDeg case final c?) 'cam': c.round(),
+        if (_started && _est != null) ...{
+          'hfix': _see.headingFix.round(),
+          'pfix': _see.pos.distanceTo(_est!).round(),
+          'psd': _see.spread.round(),
+        },
+      };
 
   /// 가속도(m/s², 폰 좌표).
   void addAccel(double x, double y, double z, DateTime now) {
@@ -259,7 +286,7 @@ class GroundHud {
       RouteGeometry geo, Vec me, double acc, double speed, DateTime at) {
     if (!identical(_route?.geo, geo)) {
       _route = GroundRoute(geo);
-      _started = false;
+      _halt('route'); // 옛 경로의 길을 이어 그리지 않는다.
     }
     if (_fixAt == at) return;
     _fixAt = at;
@@ -276,7 +303,9 @@ class GroundHud {
     _mask = null;
     _boxes = const [];
     _compass.clear();
-    _halt('start');
+    hideWhy = 'start';
+    holdWhy = null;
+    _started = false;
     _alpha = 0;
   }
 
@@ -327,19 +356,31 @@ class GroundHud {
     final p = _see.pick(route, est, heading, _acc, comp.spread);
     if (!p.visible) return _halt(p.hideWhy!, keep: true);
     if (_shaky) return _halt('surface', keep: true);
-    final line = _see.refine(p.line, math.min(12, p.ghost));
-    _shown = [for (final g in line) _see.toBoard(g)];
+    // T257: 선의 바탕은 카메라가 본 바닥이고, 지도 길은 갈래만 고른다.
+    final seen = _see.follow(p.line);
+    if (seen.line == null) return _halt(seen.why!, keep: true);
+    _shown = [for (final g in seen.line!) _see.toBoard(g)];
     _ghost = p.ghost / kPathStepM;
     _dest = p.dest;
     _planAlpha = p.alpha;
+    _goodAt = now;
+    holdWhy = null;
     hideWhy = null;
   }
 
-  /// 그리지 않는다. [keep]이면 모아 둔 자리는 버리지 않는다.
+  /// 그리지 않는다. [keep]이면 모아 둔 자리는 버리지 않는다. T257: 그리던 중에 잠깐
+  /// 흔들린 것이면 [holdFor]까지는 이어 그린다([frame]이 끝낸다).
   void _halt(String why, {bool keep = false}) {
+    if (hideWhy == null && _holdable.contains(why) && !_heldTooLong(_maskAt!)) {
+      holdWhy = why;
+      return;
+    }
     hideWhy = why;
+    holdWhy = null;
     if (!keep) _started = false;
   }
+
+  bool _heldTooLong(DateTime now) => now.difference(_goodAt!) >= holdFor;
 
   /// 지난번 뒤로 걸은 만큼 옮긴다. 걸음 센서 대신 GPS 속도와 '서 있음' 판단을 쓴다.
   void _advance(DateTime now, bool still) {
@@ -367,7 +408,16 @@ class GroundHud {
     final pose = poseNow(frameAspect);
     final maskAt = _maskAt;
     final fresh = maskAt != null && now.difference(maskAt) < _maskTtl;
-    if (!fresh && hideWhy == null) hideWhy = 'surface_old';
+    if (hideWhy == null) {
+      if (!fresh) holdWhy = 'surface_old';
+      if (holdWhy != null && _heldTooLong(now)) {
+        hideWhy = holdWhy;
+        holdWhy = null;
+      }
+    }
+    final held = holdWhy == null
+        ? 0.0
+        : _seconds(_goodAt!, now) * 1000 / holdFor.inMilliseconds;
     final on = allowed && hideWhy == null && pose != null && pose.upright;
     final last = _drawnAt;
     _drawnAt = now;
@@ -388,7 +438,8 @@ class GroundHud {
     }
     if (line.length < 3) return null;
     return GroundFrame(
-        pose, line, _ghost - dropped, _dest, _alpha * _planAlpha, this);
+        pose, line, _ghost - dropped, _dest,
+        _alpha * _planAlpha * (1 - 0.5 * held), this);
   }
 
   double _visibility(GroundPose pose, Vec g, bool lifted) {
