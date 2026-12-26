@@ -129,7 +129,10 @@ class WalkStrings {
 /// T205: 목적지 검색 결과 수.
 const int kPlaceCount = 5;
 
-/// T205: 이보다 먼 검색 결과(m)는 목록 뒤로 보낸다(표시는 함).
+/// T254: 가까운 곳 검색 반경(km) — 티맵 허용 최댓값.
+const int kPlaceRadiusKm = 33;
+
+/// T205: 이보다 먼 검색 결과(m)는 목록에서 거리를 흐리게 보인다.
 const double kPlaceFarM = 20000;
 
 /// T205: 목적지 검색 결과 한 곳. [distM] = 현재 위치에서 직선 거리(m).
@@ -142,11 +145,31 @@ class Place {
   const Place(this.name, this.lat, this.lon, this.distM);
 }
 
-/// T205: [kPlaceFarM] 안은 티맵 순서 그대로 앞에, 넘는 것은 뒤에(서로는 티맵 순서).
-List<Place> orderPlaces(List<Place> ps) => [
-      ...ps.where((p) => p.distM <= kPlaceFarM),
-      ...ps.where((p) => p.distM > kPlaceFarM),
-    ];
+/// T254: 검색어의 낱말이 이름에 모두 들어 있는지(대소문자·띄어쓰기 무시).
+bool nameMatches(Place p, String keyword) {
+  final name = p.name.toLowerCase().replaceAll(' ', '');
+  return keyword.toLowerCase().trim().split(RegExp(r'\s+')).every(name.contains);
+}
+
+/// T254: 가까운 곳([near])부터 [kPlaceCount]곳. 이름이 맞는 곳을 먼저 — 티맵은 주소·업종이
+/// 맞는 곳도 준다. 이름 맞는 가까운 곳이 없으면 전국 결과([wide])에 두 자리 이상 남긴다.
+List<Place> orderPlaces(List<Place> near, List<Place> wide, String keyword) {
+  final close = [...near]..sort((a, b) => a.distM.compareTo(b.distM));
+  final named = close.where((p) => nameMatches(p, keyword));
+  if (named.isNotEmpty) {
+    return [...named, ...close.where((p) => !nameMatches(p, keyword))]
+        .take(kPlaceCount)
+        .toList();
+  }
+  final out = close.take(wide.isEmpty ? kPlaceCount : kPlaceCount - 2).toList();
+  for (final p in wide) {
+    if (out.length < kPlaceCount &&
+        !out.any((o) => o.name == p.name && o.distM == p.distM)) {
+      out.add(p);
+    }
+  }
+  return out..sort((a, b) => a.distM.compareTo(b.distM));
+}
 
 /// T205: 거리 말·글자 — 1km 미만은 10m 단위, 이상은 0.1km 단위.
 String placeDistance(double m, AppLanguage lang) {
@@ -655,37 +678,60 @@ class WalkInfoService {
   }
 
   /// T205: 목적지 검색 — 티맵 POI 최대 [kPlaceCount]곳을 현재 위치에서 거리와 함께
-  /// [orderPlaces] 순서로. 실패하면 이유(`not_running`/`no_position`/`no_place`/`network`).
+  /// [orderPlaces] 순서로. T254: [kPlaceRadiusKm] 안을 거리순으로 먼저 찾고, 이름 맞는 곳이
+  /// 없을 때만 전국을 정확도순으로 한 번 더 찾는다. 실패하면 이유(`not_running`/`no_position`/`no_place`/`network`).
   Future<({List<Place> places, String? why})> searchPlaces(String keyword) async {
     final pos = _last;
     if (!running) return (places: const <Place>[], why: 'not_running');
     if (pos == null) return (places: const <Place>[], why: 'no_position');
     try {
-      final poi = await _getJson(
-          Uri.https('apis.openapi.sk.com', '/tmap/pois', {
-            'version': '1',
-            'searchKeyword': keyword,
-            'count': '$kPlaceCount',
-            'resCoordType': 'WGS84GEO',
-            'reqCoordType': 'WGS84GEO',
-          }),
-          headers: {'appKey': kTmapKey});
-      final pois = poi['searchPoiInfo']?['pois']?['poi'] as List? ?? const [];
-      final out = <Place>[];
-      for (final p in pois) {
-        final m = p as Map;
-        final lat = _num(m['frontLat']), lon = _num(m['frontLon']);
-        if (lat == null || lon == null) continue;
-        out.add(Place('${m['name']}', lat, lon,
-            distanceM(pos.latitude, pos.longitude, lat, lon)));
+      var near = const <Place>[];
+      try {
+        near = await _fetchPois(pos, keyword, {
+          'count': '50',
+          'searchtypCd': 'R',
+          'radius': '$kPlaceRadiusKm',
+          'centerLon': '${pos.longitude}',
+          'centerLat': '${pos.latitude}',
+        });
+      } on HttpException catch (e) {
+        // 결과가 없을 때의 응답은 문서에 없다(204 추정) — 전국 검색으로 넘어간다.
+        EventLog.instance.log('walk.error', {'where': 'poi_near', 'e': e.message});
       }
+      final wide = near.any((p) => nameMatches(p, keyword))
+          ? const <Place>[]
+          : await _fetchPois(pos, keyword, {'count': '$kPlaceCount'});
+      final out = orderPlaces(near, wide, keyword);
       EventLog.instance.log('walk.search', {'n': out.length});
       if (out.isEmpty) return (places: const <Place>[], why: 'no_place');
-      return (places: orderPlaces(out), why: null);
+      return (places: out, why: null);
     } catch (e) {
       EventLog.instance.log('walk.error', {'where': 'poi', 'e': '${e.runtimeType}'});
       return (places: const <Place>[], why: 'network');
     }
+  }
+
+  Future<List<Place>> _fetchPois(
+      Position pos, String keyword, Map<String, String> query) async {
+    final poi = await _getJson(
+        Uri.https('apis.openapi.sk.com', '/tmap/pois', {
+          'version': '1',
+          'searchKeyword': keyword,
+          'resCoordType': 'WGS84GEO',
+          'reqCoordType': 'WGS84GEO',
+          ...query,
+        }),
+        headers: {'appKey': kTmapKey});
+    final pois = poi['searchPoiInfo']?['pois']?['poi'] as List? ?? const [];
+    final out = <Place>[];
+    for (final p in pois) {
+      final m = p as Map;
+      final lat = _num(m['frontLat']), lon = _num(m['frontLon']);
+      if (lat == null || lon == null) continue;
+      out.add(Place('${m['name']}', lat, lon,
+          distanceM(pos.latitude, pos.longitude, lat, lon)));
+    }
+    return out;
   }
 
   /// 고른 [place]까지 경로 안내를 시작한다. 성공하면 null, 실패하면 이유.

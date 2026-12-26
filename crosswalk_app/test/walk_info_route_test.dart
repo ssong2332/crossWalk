@@ -204,6 +204,54 @@ void main() {
     });
   }
 
+  // T254: 반경 검색이 오류(204 추정)거나 이름 맞는 곳이 없으면 전국 검색으로 넘어간다.
+  for (final (nearName, reqs, first) in [
+    ('스타필드 안성', 1, '스타필드 안성'),
+    ('김밥집', 2, '김밥집'),
+    (null, 2, '스타필드 서울'),
+  ]) {
+    test('T254: 가까운 결과가 $nearName이면 요청 $reqs번', () async {
+      final positions = StreamController<Position>();
+      final queries = <Map<String, String>>[];
+      Map<String, dynamic> poi(String name, double northM) => {
+            'searchPoiInfo': {
+              'pois': {
+                'poi': [
+                  {
+                    'name': name,
+                    'frontLat': '${lat0 + northM / 110540}',
+                    'frontLon': '$lon0'
+                  }
+                ]
+              }
+            }
+          };
+      WalkInfoService.debugPositionSource = () => positions.stream;
+      WalkInfoService.debugHttpGet = (uri, headers) async {
+        if (uri.path != '/tmap/pois') return <String, dynamic>{};
+        queries.add(uri.queryParameters);
+        if (!uri.queryParameters.containsKey('radius')) {
+          return poi('스타필드 서울', 65000);
+        }
+        if (nearName == null) throw const HttpException('HTTP 204');
+        return poi(nearName, 1100);
+      };
+      final w = WalkInfoService.instance;
+      expect(await w.start(FeedbackService()), isNull);
+      positions.add(at(0));
+      await pumpEventQueue();
+      final r = await w.searchPlaces('스타필드');
+      expect(r.why, isNull);
+      expect(r.places.first.name, first);
+      expect(queries, hasLength(reqs));
+      expect(queries.first, containsPair('searchtypCd', 'R'));
+      expect(queries.first, containsPair('radius', '33'));
+      expect(queries.first, containsPair('centerLat', '$lat0'));
+      expect(queries.first, containsPair('centerLon', '$lon0'));
+      await positions.close();
+    });
+  }
+
   test('T246: routeFix는 경로 안내 중에만 있고 마지막 위치를 준다', () async {
     final positions = StreamController<Position>();
     WalkInfoService.debugPositionSource = () => positions.stream;
