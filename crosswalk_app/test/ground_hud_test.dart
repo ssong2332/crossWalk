@@ -183,6 +183,21 @@ void main() {
       expect(w.draw(allowed: false), isNull);
     });
 
+    test('빨간 바닥 신호등이 보이면 바로 지우고, 3초 안 보이면 다시 그린다', () {
+      final w = Walk()..see();
+      expect(w.settle(), isNotNull);
+      w.hud.seeRed(w.now);
+      expect(w.hud.hideWhy, 'red');
+      expect(w.draw(), isNull, reason: '서서히가 아니라 바로');
+      w.see();
+      expect(w.hud.hideWhy, 'red', reason: '노면 결과가 와도 그대로');
+      expect(w.settle(), isNull);
+      w.now = w.now.add(const Duration(seconds: 3));
+      w.see();
+      expect(w.hud.hideWhy, isNull);
+      expect(w.settle(), isNotNull);
+    });
+
     test('나침반이 흔들리면 숨긴다', () {
       final w = Walk();
       for (var i = 0; i < 15; i++) {

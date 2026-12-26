@@ -199,6 +199,10 @@ class GroundHud {
   /// 카메라와 지도가 어긋난 것(`apart`·`branch`)과 앞에 걸을 바닥이 없는 것(`floor`)은 바로 지운다.
   static const _holdable = {'compass', 'surface', 'surface_old'};
 
+  /// 빨간 바닥 신호등이 보인 뒤 이만큼은 그리지 않는다. 카메라가 횡단보도를 못 알아본
+  /// 빨간불 앞에서 길이 횡단보도 위로 이어지지 않게 한다(12/26 틀린 그림 10장 중 6장).
+  static const _redFor = Duration(seconds: 3);
+
   /// 걷는데 위치가 이만큼 안 오면 숨긴다.
   static const _fixTtl = Duration(seconds: 10);
 
@@ -225,7 +229,7 @@ class GroundHud {
 
   /// T257: 숨길 까닭이 생겼지만 [holdFor] 동안 이어 그리는 중이면 그 까닭(기록용).
   String? holdWhy;
-  DateTime? _goodAt;
+  DateTime? _goodAt, _redAt;
 
   /// T257: 나침반 표본의 퍼짐(도, 기록용).
   double? get compassSpread => circularStats(_compass)?.spread;
@@ -317,6 +321,13 @@ class GroundHud {
         : GroundPose(u, _see.odo, _see.odoHeading, frameAspect);
   }
 
+  /// 빨간 바닥 신호등이 보였다 — 바로 지운다.
+  void seeRed(DateTime now) {
+    _redAt = now;
+    _alpha = 0;
+    _halt('red', keep: true);
+  }
+
   /// 사람·차 상자. [pose]는 그 화면을 찍은 순간.
   void setBoxes(List<VehicleBox> boxes, GroundPose? pose, DateTime now) {
     _boxes = boxes;
@@ -353,6 +364,10 @@ class GroundHud {
           _fwd, dt);
     _fwd = 0;
     _shaky = _see.clash > (_shaky ? _clashShow : _clashHide);
+    final red = _redAt;
+    if (red != null && now.difference(red) < _redFor) {
+      return _halt('red', keep: true);
+    }
     final p = _see.pick(route, est, heading, _acc, comp.spread);
     if (!p.visible) return _halt(p.hideWhy!, keep: true);
     if (_shaky) return _halt('surface', keep: true);

@@ -969,6 +969,7 @@ class _CameraScreenState extends State<CameraScreen>
     _updateVehicle(image);
     _updateFloorSignal(image);
     _logStateIfChanged();
+    _hideGroundPathOnRed(image);
     _updateGroundPath();
   }
 
@@ -1031,6 +1032,39 @@ class _CameraScreenState extends State<CameraScreen>
 
   /// T256: '앞에 횡단보도'일 때만 바닥 신호등 색을 보고, 새로 확정된 색을 말하게 한다.
   /// 화면 표시·진동·횡단 판정에는 쓰지 않는다.
+  static bool _isYuv420(CameraImage image) =>
+      image.format.group == ImageFormatGroup.yuv420 && image.planes.length >= 3;
+
+  FloorGrid? _floorGrid(CameraImage image) => FloorGrid.fromYuv(
+      width: image.width,
+      height: image.height,
+      y: image.planes[0].bytes,
+      u: image.planes[1].bytes,
+      v: image.planes[2].bytes,
+      yStride: image.planes[0].bytesPerRow,
+      uvStride: image.planes[1].bytesPerRow,
+      uvPixelStride: image.planes[1].bytesPerPixel ?? 1,
+      rotation: _modelRotations.upright);
+
+  DateTime? _groundRedCheckedAt;
+
+  /// 바닥 길을 그리는 동안 빨간 바닥 신호등이 보이면 길을 지운다. 색을 말하는 설정·상태와
+  /// 따로 본다 — 길은 앱이 횡단보도를 못 알아본 때에만 그려지고, 그때 색 안내는 쉬고 있다.
+  void _hideGroundPathOnRed(CameraImage image) {
+    if (!_groundPathRunning || !_isYuv420(image)) return;
+    final now = DateTime.now();
+    final last = _groundRedCheckedAt;
+    if (last != null &&
+        now.difference(last).inMilliseconds < FloorSignal.intervalMs) {
+      return;
+    }
+    _groundRedCheckedAt = now;
+    final grid = _floorGrid(image);
+    if (grid != null && judgeFloorSignal(grid).color == 'R') {
+      _groundHud.seeRed(now);
+    }
+  }
+
   void _updateFloorSignal(CameraImage image) {
     if (!_floorSignal.enabled) return;
     final now = DateTime.now();
@@ -1038,25 +1072,15 @@ class _CameraScreenState extends State<CameraScreen>
     final cue = _floorSignal.update(
         _noCall ? 'nocall' : _guidanceLabel, // 무판정이면 보지 않는다
         now,
-        () => FloorGrid.fromYuv(
-            width: image.width,
-            height: image.height,
-            y: image.planes[0].bytes,
-            u: image.planes[1].bytes,
-            v: image.planes[2].bytes,
-            yStride: image.planes[0].bytesPerRow,
-            uvStride: image.planes[1].bytesPerRow,
-            uvPixelStride: image.planes[1].bytesPerPixel ?? 1,
-            rotation: _modelRotations.upright),
+        () => _floorGrid(image),
         // 측정 조건 밖(화각·방향)이거나 읽을 수 없는 형식이면 판정하지 않는다.
         blocked: _ultraWideEnabled
             ? 'ultrawide'
             : _mount != CameraMount.portrait
                 ? 'landscape'
-                : image.format.group != ImageFormatGroup.yuv420 ||
-                        image.planes.length < 3
-                    ? 'format'
-                    : null);
+                : _isYuv420(image)
+                    ? null
+                    : 'format');
     if (wasOpen && !_floorSignal.isOpen) _feedback.cancelSignal('state');
     if (cue == null) return;
     _feedback.announceSignal(
