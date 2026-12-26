@@ -32,6 +32,23 @@ void main() {
     });
   });
 
+  test('T256: 바닥 신호등 문장은 보이는 색만 — 허가·안전 표현이 없다', () {
+    List<String> of(AppLanguage l) {
+      final s = AppStrings.of(l);
+      return [
+        s.floorSignalRedMessage,
+        s.floorSignalGreenMessage,
+        s.floorSignalChangedGreenMessage
+      ];
+    }
+
+    expect(of(AppLanguage.ko), ['빨간불', '초록불', '초록불로 바뀜']);
+    expect(of(AppLanguage.en), ['Red light', 'Green light', 'Changed to green']);
+    for (final m in [...of(AppLanguage.ko), ...of(AppLanguage.en)]) {
+      expect(m.toLowerCase(), isNot(matches(RegExp('건너|건널|안전|가세요|cross|safe|walk|go'))));
+    }
+  });
+
   group('ttsLocaleCode', () {
     test('maps AppLanguage.ko to ko-KR', () {
       expect(ttsLocaleCode(AppLanguage.ko), 'ko-KR');

@@ -54,6 +54,7 @@ void main() {
     bool cautionGuidanceEnabled = false,
     ValueChanged<bool>? onCautionGuidanceChanged,
     ValueChanged<bool>? onGroundPathChanged,
+    ValueChanged<bool>? onFloorSignalChanged,
     bool crosswalkGateEnabled = false,
     ValueChanged<bool>? onCrosswalkGateChanged,
     bool eventLogEnabled = true,
@@ -76,6 +77,7 @@ void main() {
         cautionGuidanceEnabled: cautionGuidanceEnabled,
         onCautionGuidanceChanged: onCautionGuidanceChanged,
         onGroundPathChanged: onGroundPathChanged,
+        onFloorSignalChanged: onFloorSignalChanged,
         crosswalkGateEnabled: crosswalkGateEnabled,
         onCrosswalkGateChanged: onCrosswalkGateChanged,
         eventLogEnabled: eventLogEnabled,
@@ -268,6 +270,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(path, isTrue);
       expect(surface, isNull, reason: '노면 안내 스위치는 건드리지 않는다');
+    });
+
+    testWidgets('T256: 바닥 신호등 색 안내 — 기본 꺼짐, 한계를 적고, 켜면 콜백',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 5000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      bool? signal;
+      await tester.pumpWidget(buildSettingsScreen(
+        feedback: FeedbackService(),
+        language: AppLanguage.ko,
+        onLanguageChanged: (_) {},
+        onFloorSignalChanged: (v) => signal = v,
+      ));
+      await tester.pumpAndSettle();
+      final finder = find.widgetWithText(SwitchListTile, '바닥 신호등 색 안내 (실험)');
+      expect(tester.widget<SwitchListTile>(finder).value, isFalse);
+      expect(find.textContaining('말이 없어도 초록불이라는 뜻이 아닙니다'), findsOneWidget);
+      expect(find.textContaining('초록불이 언제 끝날지는 알 수 없습니다'), findsOneWidget);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+      expect(signal, isTrue);
     });
 
     testWidgets('T125: 노면 횡단보도 확인 — 기본 꺼짐, 켜면 onCrosswalkGateChanged(true)',

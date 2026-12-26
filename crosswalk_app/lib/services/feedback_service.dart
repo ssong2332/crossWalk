@@ -1981,6 +1981,7 @@ class FeedbackService {
     _drainTimer = null;
     audioPolicy.clearPending();
     _dropTurn();
+    cancelSignal('settings');
     _insertHoldTimer?.cancel();
     _insertHoldTimer = null;
     _insertHeld = null;
@@ -2546,6 +2547,97 @@ class FeedbackService {
     _turn = null;
   }
 
+  /// T256: 바닥 신호등 색 안내(P1). [announceTurn]처럼 대기 슬롯을 쓰지 않고 여기서 차례를
+  /// 기다렸다가, 말하기 직전에 [text]로 지금 색의 문장을 다시 받는다(null이면 버리고
+  /// [dropped]를 부른다). 새 색이 오면 기다리던 색을 대신한다. 무음 예산으로 버리지 않는다.
+  ///
+  /// 초록을 말한 뒤의 [red]는 바로잡는 말이라 최소 간격·대기 슬롯을 기다리지 않고, 초록을
+  /// 말하는 중이면 끊는다. 차량·이탈(P0)과 다른 P1은 끊지 않는다.
+  void announceSignal(
+      {required bool red,
+      required String? Function() text,
+      required void Function() dropped}) {
+    final cue = _SignalCue(red, text, dropped);
+    _signal = _lastSignal = cue;
+    _pumpSignal();
+    if (_signal != null) {
+      EventLog.instance.log('say', {
+        'text': _signalLabel(cue),
+        'p': FeedbackPriority.p1.index,
+        'act': SpeechAction.queue.name,
+        'why': 'sig_wait',
+      });
+    }
+  }
+
+  _SignalCue? _signal; // 차례를 기다리는 색
+  _SignalCue? _lastSignal; // 마지막으로 요청된 색 — 끊긴 옛 색을 다시 말하지 않게
+  String? _greenSaid; // 마지막으로 말한 색이 초록이면 그 문장
+  Timer? _signalTimer;
+
+  String _signalLabel(_SignalCue cue) {
+    final s = AppStrings.of(_language);
+    return cue.red ? s.floorSignalRedMessage : s.floorSignalGreenMessage;
+  }
+
+  void _pumpSignal() {
+    _signalTimer?.cancel();
+    _signalTimer = null;
+    final cue = _signal;
+    if (cue == null) return;
+    final active = audioPolicy.activePriority;
+    final fix = cue.red && _greenSaid != null;
+    final cutGreen = fix &&
+        active == FeedbackPriority.p1 &&
+        audioPolicy.activeMessage == _greenSaid;
+    final gapEnd = audioPolicy.nextAllowedAt;
+    if (!cutGreen &&
+        (active == FeedbackPriority.p0 ||
+            active == FeedbackPriority.p1 ||
+            (!fix &&
+                (audioPolicy.pendingPriority != null ||
+                    (active == null &&
+                        gapEnd != null &&
+                        DateTime.now().isBefore(gapEnd)))))) {
+      _signalTimer = Timer(_turnPoll, _pumpSignal);
+      return;
+    }
+    _signal = null;
+    final text = cue.text();
+    if (text == null) {
+      EventLog.instance
+          .log('say.cancel', {'text': _signalLabel(cue), 'why': 'sig_stale'});
+      cue.dropped();
+      return;
+    }
+    _greenSaid = cue.red ? null : text;
+    unawaited(_speak(text,
+        priority: FeedbackPriority.p1,
+        mustSay: true,
+        supersedes: cutGreen,
+        afterP0: fix, onEnd: (result) {
+      // 경고에 끊겼거나 재생하지 못했으면 한 번 더(색은 그때 다시 확인).
+      if (result != 'done' && !cue.retried && identical(_lastSignal, cue)) {
+        cue.retried = true;
+        _signal = cue;
+        _pumpSignal();
+      }
+    }));
+  }
+
+  /// T256: 기다리던 색 안내를 버린다(횡단 시작·설정 끔·설정 화면).
+  void cancelSignal(String why) {
+    _signalTimer?.cancel();
+    _signalTimer = null;
+    final cue = _signal;
+    _signal = _lastSignal = null;
+    _greenSaid = null;
+    if (cue != null) {
+      EventLog.instance
+          .log('say.cancel', {'text': _signalLabel(cue), 'why': why});
+    }
+  }
+
   /// T231: 말로 검색 — 듣기 전에 재생 중인 음성을 멈춰 마이크가 앱 목소리를 듣지 않게.
   Future<void> stopSpeech() async {
     try {
@@ -2576,6 +2668,7 @@ class FeedbackService {
     _vibModule?.onLinkAnnounce = null;
     _vibModule?.onNotFoundAnnounce = null;
     _dropTurn();
+    cancelSignal('dispose');
     await _tts.stop();
     _vibrationTimer?.cancel();
     _drainTimer?.cancel();
@@ -2597,4 +2690,13 @@ class _TurnCue {
   final void Function({required bool again}) done;
   bool retried = false;
   _TurnCue(this.asked, this.text, this.done);
+}
+
+/// T256: 말할 차례를 기다리는 바닥 신호등 색 하나([FeedbackService.announceSignal]).
+class _SignalCue {
+  final bool red;
+  final String? Function() text;
+  final void Function() dropped;
+  bool retried = false;
+  _SignalCue(this.red, this.text, this.dropped);
 }

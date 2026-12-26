@@ -32,6 +32,7 @@ import '../services/position_estimator.dart';
 import '../services/vehicle_approach.dart';
 import '../services/vehicle_detector.dart';
 import '../services/obstacle_alert.dart';
+import '../services/floor_signal.dart';
 import '../services/ground_hud.dart';
 import '../services/ground_projection.dart';
 import '../services/stripe_direction_estimator.dart';
@@ -388,6 +389,7 @@ class _CameraScreenState extends State<CameraScreen>
       // 감사 12/06 2번: 설정 복귀(_resumeAfterSettings)처럼 직전 상태도 비운다 —
       // 남아 있으면 재개 직후 첫 판정이 "횡단 중 유지"로 걸려 안내가 늦다.
       _guidanceLabel = unjudgedGuidanceLabel;
+      _floorSignal.reset('camera');
 
       setState(() {
         _hasError = false;
@@ -744,6 +746,7 @@ class _CameraScreenState extends State<CameraScreen>
     _edgeSide = 0;
     _stillOpposite.reset();
     _vehicleModeOff('resume');
+    _floorSignal.reset('resume');
     _obstacleAlerter.reset();
     _obstacleBoxes.value = const [];
     _guidanceLabel = unjudgedGuidanceLabel;
@@ -964,6 +967,7 @@ class _CameraScreenState extends State<CameraScreen>
     _updatePositionEstimate(image);
     _updateSurfaceGuidance(image);
     _updateVehicle(image);
+    _updateFloorSignal(image);
     _logStateIfChanged();
     _updateGroundPath();
   }
@@ -1013,6 +1017,60 @@ class _CameraScreenState extends State<CameraScreen>
     EventLog.instance.log('set', {'key': 'vehicle', 'value': enabled});
     if (!enabled) _vehicleModeOff('setting');
     if (mounted) setState(() => _vehicleAlertEnabled = enabled);
+  }
+
+  /// T256: 바닥 신호등 색 안내(실험, 기본 꺼짐).
+  final FloorSignal _floorSignal = FloorSignal(log: EventLog.instance.log);
+
+  void _setFloorSignalEnabled(bool enabled) {
+    EventLog.instance.log('set', {'key': 'floorSignal', 'value': enabled});
+    _floorSignal.enabled = enabled;
+    if (!enabled) _feedback.cancelSignal('setting');
+    if (mounted) setState(() {});
+  }
+
+  /// T256: '앞에 횡단보도'일 때만 바닥 신호등 색을 보고, 새로 확정된 색을 말하게 한다.
+  /// 화면 표시·진동·횡단 판정에는 쓰지 않는다.
+  void _updateFloorSignal(CameraImage image) {
+    if (!_floorSignal.enabled) return;
+    final now = DateTime.now();
+    final wasOpen = _floorSignal.isOpen;
+    final cue = _floorSignal.update(
+        _noCall ? 'nocall' : _guidanceLabel,
+        now,
+        () => FloorGrid.fromYuv(
+            width: image.width,
+            height: image.height,
+            y: image.planes[0].bytes,
+            u: image.planes[1].bytes,
+            v: image.planes[2].bytes,
+            yStride: image.planes[0].bytesPerRow,
+            uvStride: image.planes[1].bytesPerRow,
+            uvPixelStride: image.planes[1].bytesPerPixel ?? 1,
+            rotation: _modelRotations.upright),
+        // 측정 조건 밖(화각·방향)이거나 읽을 수 없는 형식이면 판정하지 않는다.
+        blocked: _ultraWideEnabled
+            ? 'ultrawide'
+            : _mount != CameraMount.portrait
+                ? 'landscape'
+                : image.format.group != ImageFormatGroup.yuv420 ||
+                        image.planes.length < 3
+                    ? 'format'
+                    : null);
+    if (wasOpen && !_floorSignal.isOpen) _feedback.cancelSignal('state');
+    if (cue == null) return;
+    _feedback.announceSignal(
+        red: cue.color == 'R',
+        text: () {
+          final at = DateTime.now();
+          if (!_floorSignal.isCurrent(cue, at)) return null;
+          if (cue.color == 'R') return _strings.floorSignalRedMessage;
+          return cue.changed &&
+                  at.millisecondsSinceEpoch - cue.at <= FloorSignal.changedMs
+              ? _strings.floorSignalChangedGreenMessage
+              : _strings.floorSignalGreenMessage;
+        },
+        dropped: () => _floorSignal.unsaid(cue));
   }
 
   /// T232: 차량 파악 모드를 끄고 추적 상태를 비운다. 켜져 있었으면 `veh.mode`를 남긴다.
@@ -2423,6 +2481,8 @@ class _CameraScreenState extends State<CameraScreen>
                   onCautionGuidanceChanged: _setCautionEnabled,
                   groundPathEnabled: _groundPathEnabled,
                   onGroundPathChanged: _setGroundPathEnabled,
+                  floorSignalEnabled: _floorSignal.enabled,
+                  onFloorSignalChanged: _setFloorSignalEnabled,
                   crosswalkGateEnabled: _crosswalkGateEnabled,
                   onCrosswalkGateChanged: _setCrosswalkGateEnabled,
                   eventLogEnabled: EventLog.instance.enabled,

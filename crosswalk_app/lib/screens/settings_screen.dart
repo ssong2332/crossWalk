@@ -54,6 +54,8 @@ class SettingsScreen extends StatefulWidget {
     this.onCautionGuidanceChanged,
     this.groundPathEnabled = false,
     this.onGroundPathChanged,
+    this.floorSignalEnabled = false,
+    this.onFloorSignalChanged,
     this.crosswalkGateEnabled = false,
     this.onCrosswalkGateChanged,
     this.eventLogEnabled = true,
@@ -109,6 +111,10 @@ class SettingsScreen extends StatefulWidget {
   // T246: 카메라 노면 위 길 표시(실험, 기본 꺼짐). 콜백이 없으면 스위치를 그리지 않는다.
   final bool groundPathEnabled;
   final ValueChanged<bool>? onGroundPathChanged;
+
+  /// T256: 바닥 신호등 색 안내(실험, 기본 꺼짐). null이면 스위치를 숨긴다.
+  final bool floorSignalEnabled;
+  final ValueChanged<bool>? onFloorSignalChanged;
 
   // T125: 노면 횡단보도 확인(실험, 기본 꺼짐 — `crosswalk_surface_gate.dart`).
   // 콜백이 없으면 스위치를 그리지 않는다.
@@ -178,6 +184,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _surfaceGuidance;
   late bool _cautionGuidance;
   late bool _groundPath;
+  late bool _floorSignal;
   late bool _crosswalkGate;
   late bool _eventLog;
   bool _sharingLog = false;
@@ -205,6 +212,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _surfaceGuidance = widget.surfaceGuidanceEnabled;
     _cautionGuidance = widget.cautionGuidanceEnabled;
     _groundPath = widget.groundPathEnabled;
+    _floorSignal = widget.floorSignalEnabled;
     _crosswalkGate = widget.crosswalkGateEnabled;
     _eventLog = widget.eventLogEnabled;
     _score = widget.scoreEnabled;
@@ -272,6 +280,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void _toggleCautionGuidance(bool value) {
     setState(() => _cautionGuidance = value);
     widget.onCautionGuidanceChanged?.call(value);
+  }
+
+  void _toggleFloorSignal(bool value) {
+    setState(() => _floorSignal = value);
+    widget.onFloorSignalChanged?.call(value);
   }
 
   void _toggleGroundPath(bool value) {
@@ -783,7 +796,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           if (widget.onSurfaceGuidanceChanged != null ||
               widget.onCautionGuidanceChanged != null ||
-              widget.onGroundPathChanged != null)
+              widget.onGroundPathChanged != null ||
+              widget.onFloorSignalChanged != null)
             _buildSectionHeader(_strings.settingsExperimentalSectionHeader),
           if (widget.onSurfaceGuidanceChanged != null) ...[
             Padding(
@@ -837,6 +851,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 subtitle: Text(
                   _strings.settingsGroundPathNote,
+                  style: const TextStyle(color: Colors.white70, fontSize: 16),
+                ),
+              ),
+            ),
+          if (widget.onFloorSignalChanged != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: SwitchListTile(
+                value: _floorSignal,
+                onChanged: _toggleFloorSignal,
+                activeColor: _colorAccent,
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  _strings.settingsFloorSignalLabel,
+                  style: const TextStyle(color: Colors.white70),
+                ),
+                subtitle: Text(
+                  _strings.settingsFloorSignalNote,
                   style: const TextStyle(color: Colors.white70, fontSize: 16),
                 ),
               ),

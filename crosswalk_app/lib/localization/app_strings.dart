@@ -220,6 +220,12 @@ class AppStrings {
   // T246: 카메라 노면 위 길 표시(실험, 기본 꺼짐).
   final String settingsGroundPathLabel;
   final String settingsGroundPathNote;
+  /// T256: 바닥 신호등 색 안내 스위치와 말하는 문장(보이는 색만 — 허가 표현 금지).
+  final String settingsFloorSignalLabel;
+  final String settingsFloorSignalNote;
+  final String floorSignalRedMessage;
+  final String floorSignalGreenMessage;
+  final String floorSignalChangedGreenMessage;
   // T125: 노면 횡단보도 확인(개발, 기본 꺼짐).
   final String settingsCrosswalkGateLabel;
   final String settingsCrosswalkGateNote;
@@ -423,6 +429,11 @@ class AppStrings {
     required this.settingsCautionGuidanceNote,
     required this.settingsGroundPathLabel,
     required this.settingsGroundPathNote,
+    required this.settingsFloorSignalLabel,
+    required this.settingsFloorSignalNote,
+    required this.floorSignalRedMessage,
+    required this.floorSignalGreenMessage,
+    required this.floorSignalChangedGreenMessage,
     required this.settingsCrosswalkGateLabel,
     required this.settingsCrosswalkGateNote,
     required this.settingsDevLogSectionHeader,
@@ -602,6 +613,13 @@ class AppStrings {
     settingsGroundPathNote: '목적지 안내 중에 가야 할 길을 카메라 화면의 바닥 위에 그립니다. '
         '횡단보도 안내 중이거나 방향·위치·바닥 인식이 불안정하면 숨깁니다. '
         '길이 틀릴 수 있습니다. 배터리를 더 씁니다.',
+    settingsFloorSignalLabel: '바닥 신호등 색 안내 (실험)',
+    settingsFloorSignalNote: '\'앞에 횡단보도\'일 때 바닥 신호등이 빨간불인지 초록불인지 말합니다. '
+        '말이 없어도 초록불이라는 뜻이 아닙니다. '
+        '초록불이 언제 끝날지는 알 수 없습니다.',
+    floorSignalRedMessage: '빨간불',
+    floorSignalGreenMessage: '초록불',
+    floorSignalChangedGreenMessage: '초록불로 바뀜',
     settingsCrosswalkGateLabel: '노면 횡단보도 확인 (개발)',
     settingsCrosswalkGateNote: '노면 모델이 횡단보도를 거의 못 보면 "앞에 횡단보도"를 '
         '말하지 않습니다. 노면 안내나 주의 구역 안내가 켜져 있을 때만 동작합니다. '
@@ -813,6 +831,13 @@ class AppStrings {
     settingsGroundPathNote: 'While navigating, draws the path to follow on the ground in the '
         'camera view. Hidden during crosswalk guidance or when heading, position or '
         'ground recognition is unstable. The path can be wrong. Uses more battery.',
+    settingsFloorSignalLabel: 'Floor signal color (experimental)',
+    settingsFloorSignalNote: 'When a crosswalk is ahead, says whether the floor signal is red or green. '
+        'Silence does not mean green. '
+        'The app cannot tell when the green light will end.',
+    floorSignalRedMessage: 'Red light',
+    floorSignalGreenMessage: 'Green light',
+    floorSignalChangedGreenMessage: 'Changed to green',
     settingsCrosswalkGateLabel: 'Surface crosswalk check (dev)',
     settingsCrosswalkGateNote: 'Skips "Crosswalk ahead" when the surface model barely '
         'sees a crosswalk. Works only while surface or caution guidance is on. '

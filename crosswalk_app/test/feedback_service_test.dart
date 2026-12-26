@@ -2496,6 +2496,159 @@ void main() {
     });
   });
 
+  group('T256 바닥 신호등 색 안내', () {
+    const channel = MethodChannel('flutter_tts');
+    final spoken = <String>[];
+    Completer<int>? talking;
+
+    /// speak는 [finish]나 다음 stop까지 끝나지 않는다(실제 플러그인과 같게).
+    void finish() {
+      final t = talking;
+      talking = null;
+      if (t != null && !t.isCompleted) t.complete(1);
+    }
+
+    FeedbackService service() {
+      spoken.clear();
+      talking = null;
+      EventLog.instance.clearForTest();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (c) async {
+        if (c.method == 'stop') finish();
+        if (c.method == 'speak') {
+          final a = c.arguments;
+          spoken.add(a is Map ? a['text'] as String : a as String);
+          return (talking = Completer<int>()).future;
+        }
+        return 1;
+      });
+      final s = FeedbackService();
+      addTearDown(s.dispose);
+      return s;
+    }
+
+    tearDown(() => TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+
+    Future<void> wait(int ms) => Future<void>.delayed(Duration(milliseconds: ms));
+    String logs() => EventLog.instance.earlyLines.join();
+
+    test('초록 대기 중 빨강이 되면 초록을 말하지 않고 빨강만 말한다', () async {
+      final s = service();
+      s.audioPolicy.markStarted(FeedbackPriority.p0, message: 'x');
+      var now = 'G';
+      var dropped = 0;
+      s.announceSignal(
+          red: false,
+          text: () => now == 'G' ? '초록불' : null,
+          dropped: () => dropped++);
+      now = 'R';
+      s.announceSignal(red: true, text: () => '빨간불', dropped: () {});
+      expect(spoken, isEmpty);
+      final t = DateTime.now();
+      s.audioPolicy.markFinished(FeedbackPriority.p0, t,
+          t.subtract(const Duration(seconds: 2)));
+      await wait(400);
+      expect(spoken, ['빨간불']);
+      expect(dropped, 0);
+    });
+
+    test('차례가 왔는데 색이 달라졌으면(확정 전이라도) 버리고 알린다', () async {
+      final s = service();
+      s.audioPolicy.markStarted(FeedbackPriority.p0, message: 'x');
+      String? text = '초록불';
+      var dropped = 0;
+      s.announceSignal(red: false, text: () => text, dropped: () => dropped++);
+      text = null;
+      final t = DateTime.now();
+      s.audioPolicy.markFinished(FeedbackPriority.p0, t,
+          t.subtract(const Duration(seconds: 2)));
+      await wait(400);
+      expect(spoken, isEmpty);
+      expect(dropped, 1);
+      expect(logs(), contains('sig_stale'));
+    });
+
+    test('초록을 말하는 중 빨강이 확정되면 끊고 빨강 — 초록은 다시 말하지 않는다', () async {
+      final s = service();
+      s.announceSignal(red: false, text: () => '초록불로 바뀜', dropped: () {});
+      await pumpEventQueue();
+      expect(spoken, ['초록불로 바뀜']);
+      s.announceSignal(red: true, text: () => '빨간불', dropped: () {});
+      await pumpEventQueue();
+      expect(spoken, ['초록불로 바뀜', '빨간불']);
+      finish();
+      await wait(2000);
+      expect(spoken, ['초록불로 바뀜', '빨간불']);
+    });
+
+    test('초록이 막 끝났으면 빨강은 최소 간격을 기다리지 않는다', () async {
+      final s = service();
+      s.announceSignal(red: false, text: () => '초록불', dropped: () {});
+      await pumpEventQueue();
+      finish();
+      await pumpEventQueue();
+      s.announceSignal(red: true, text: () => '빨간불', dropped: () {});
+      await pumpEventQueue();
+      expect(spoken, ['초록불', '빨간불']);
+    });
+
+    test('초록 뒤 빨강도 차량·이탈 경고(P0)와 다른 안내(P1)는 끊지 않는다', () async {
+      for (final p in [FeedbackPriority.p0, FeedbackPriority.p1]) {
+        final s = service();
+        s.announceSignal(red: false, text: () => '초록불', dropped: () {});
+        await pumpEventQueue();
+        finish();
+        await pumpEventQueue();
+        s.audioPolicy.markStarted(p, message: '횡단보도 진입.');
+        s.announceSignal(red: true, text: () => '빨간불', dropped: () {});
+        await wait(300);
+        expect(spoken, ['초록불'], reason: p.name);
+      }
+    });
+
+    test('경고에 끊긴 빨강은 경고 뒤 한 번 더 말한다', () async {
+      final s = service();
+      s.announceSignal(red: true, text: () => '빨간불', dropped: () {});
+      await pumpEventQueue();
+      unawaited(s.vehicleAlert(VehicleKind.car, 3));
+      await pumpEventQueue();
+      expect(spoken, hasLength(2));
+      expect(spoken.last, contains('3시'));
+      finish();
+      await wait(2000);
+      expect(spoken, hasLength(3));
+      expect(spoken.last, '빨간불');
+    });
+
+    test('횡단이 시작되거나 설정에 들어가면 기다리던 색을 버린다', () async {
+      for (final stop in <void Function(FeedbackService)>[
+        (s) => s.cancelSignal('state'),
+        (s) => s.pauseGuidance(),
+      ]) {
+        final s = service();
+        s.audioPolicy.markStarted(FeedbackPriority.p0, message: 'x');
+        s.announceSignal(red: true, text: () => '빨간불', dropped: () {});
+        stop(s);
+        final t = DateTime.now();
+        s.audioPolicy.markFinished(FeedbackPriority.p0, t,
+            t.subtract(const Duration(seconds: 2)));
+        await wait(400);
+        expect(spoken, isEmpty);
+        expect(logs(), contains('say.cancel'));
+      }
+    });
+
+    test('대기 슬롯을 차지하지 않는다 — 진입 안내가 밀리지 않게', () {
+      final s = service();
+      s.audioPolicy.markStarted(FeedbackPriority.p0, message: 'x');
+      s.announceSignal(red: true, text: () => '빨간불', dropped: () {});
+      expect(s.audioPolicy.pendingMessage, isNull);
+    });
+  });
+
   group('반복 진동 타이머 (T142)', () {
     final t0 = DateTime(2026, 10, 27, 12, 0, 0);
 

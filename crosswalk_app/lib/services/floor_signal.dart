@@ -292,6 +292,8 @@ class FloorSignal {
     _enabled = v;
   }
 
+  /// 지금 색을 보는 상태인가.
+  bool get isOpen => _open;
   bool _open = false;
   int? _leftAt;
   int? _judgedAt, _rawAt;
