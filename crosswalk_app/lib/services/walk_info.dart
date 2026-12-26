@@ -348,12 +348,17 @@ class WalkInfoService {
     } else if (nav.arrived) {
       return;
     }
+    final heading = _pickHeading().heading;
+    final headingOff = heading != null &&
+        pos.speed >= 0.5 &&
+        angleDiff(nav.targetBearing(fix.s), heading).abs() > HeadingCheck.offDeg;
     if (!fb.onCrosswalk &&
         !_rerouting &&
-        _offRoute.update(fix.d, pos.accuracy, now)) {
-      _offRoute.reset();
+        _offRoute.update(fix.d, pos.accuracy, now, headingOff: headingOff)) {
       final dest = _dest;
+      // T254: 30초 제한에 걸리면 판정을 지우지 않는다 — 풀리는 다음 위치에서 바로 다시 찾게.
       if (dest != null && _limiter.tryAcquire(now)) {
+        _offRoute.reset();
         EventLog.instance.log('walk.offroute', {'n': _limiter.count});
         unawaited(fb.announceRoute(offRouteMessage(fb.language)));
         unawaited(_reroute(dest));

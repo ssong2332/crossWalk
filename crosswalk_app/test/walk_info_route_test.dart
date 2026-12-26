@@ -34,14 +34,14 @@ void main() {
       },
     ]
   };
-  Position at(double northM) => Position(
+  Position at(double northM, {double eastM = 0, double heading = 0}) => Position(
         latitude: lat0 + northM / 110540,
-        longitude: lon0,
+        longitude: lon0 + eastM / (111320 * math.cos(lat0 * math.pi / 180)),
         timestamp: DateTime.now(),
         accuracy: 5,
         altitude: 0,
         altitudeAccuracy: 0,
-        heading: 0,
+        heading: heading,
         headingAccuracy: 0,
         speed: 1,
         speedAccuracy: 0,
@@ -136,6 +136,35 @@ void main() {
     await positions.close();
     await fb.dispose();
   });
+
+  // 북쪽 경로에서 동쪽으로 걸으면 30m 전(25m)에 다시 찾고, 북쪽을 보면 찾지 않는다.
+  for (final (heading, n) in [(90.0, 1), (0.0, 0)]) {
+    test('T254: 진행 방향 $heading도로 옆 25m까지 멀어지면 재탐색 $n번', () async {
+      final positions = StreamController<Position>();
+      WalkInfoService.debugPositionSource = () => positions.stream;
+      WalkInfoService.debugHttpGet = (uri, headers) async =>
+          uri.path == '/tmap/routes/pedestrian' ? geo : <String, dynamic>{};
+      final fb = FeedbackService();
+      final w = WalkInfoService.instance;
+      expect(await w.start(fb), isNull);
+      positions.add(at(30));
+      await pumpEventQueue();
+      expect(await w.startRouteTo(dest), isNull);
+      for (final (eastM, wait) in [(5.0, 4100), (15.0, 4100), (25.0, 0)]) {
+        positions.add(at(30, eastM: eastM, heading: heading));
+        await Future<void>.delayed(Duration(milliseconds: wait));
+      }
+      await pumpEventQueue();
+      expect(
+          EventLog.instance.earlyLines
+              .map((l) => jsonDecode(l) as Map<String, dynamic>)
+              .where((m) => m['ev'] == 'walk.offroute'),
+          hasLength(n));
+      await w.stop();
+      await positions.close();
+      await fb.dispose();
+    });
+  }
 
   test('T246: routeFix는 경로 안내 중에만 있고 마지막 위치를 준다', () async {
     final positions = StreamController<Position>();
