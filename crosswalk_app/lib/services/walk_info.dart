@@ -220,8 +220,9 @@ class WalkInfoService {
   DateTime? _lastAt;
   String? _area;
   DateTime? _areaCheckedAt;
-  List<CrosswalkInfo> _std = const [];
-  List<CrosswalkInfo> _signlamp = const [];
+  // null = 지금 지역 자료를 아직 못 받음(1분마다 다시 받는다).
+  List<CrosswalkInfo>? _std;
+  List<CrosswalkInfo>? _signlamp;
   NavGuide? _nav;
   ({double lat, double lon, String name})? _dest;
   final _offRoute = OffRouteDetector();
@@ -332,7 +333,7 @@ class WalkInfoService {
     final checked = _areaCheckedAt;
     if (checked == null || now.difference(checked).inSeconds >= 60) {
       _areaCheckedAt = now;
-      unawaited(_refreshArea(pos.latitude, pos.longitude));
+      unawaited(refreshArea(pos.latitude, pos.longitude));
     }
     _updateRoute(pos, now);
   }
@@ -535,16 +536,17 @@ class WalkInfoService {
       return null;
     }
     final hit = nearestWithin(
-            _std, pos.latitude, pos.longitude, kCrosswalkInfoRadiusM) ??
+            _std ?? const [], pos.latitude, pos.longitude, kCrosswalkInfoRadiusM) ??
         nearestWithin(
-            _signlamp, pos.latitude, pos.longitude, kCrosswalkInfoRadiusM);
+            _signlamp ?? const [], pos.latitude, pos.longitude, kCrosswalkInfoRadiusM);
     if (hit == null) return null;
     final msg = WalkStrings(lang).info(hit);
     EventLog.instance.log('walk.info', {'src': hit.src, 'text': msg});
     return msg;
   }
 
-  Future<void> _refreshArea(double lat, double lon) async {
+  @visibleForTesting
+  Future<void> refreshArea(double lat, double lon) async {
     try {
       final geo = await _getJson(
           Uri.https('apis.openapi.sk.com', '/tmap/geo/reversegeocoding', {
@@ -559,22 +561,29 @@ class WalkInfoService {
       final city = (a['city_do'] ?? '').toString();
       final gu = (a['gu_gun'] ?? '').toString();
       final area = '$city|$gu';
-      if (area == _area || gu.isEmpty) return;
-      _area = area;
-      EventLog.instance.log('walk.area', {'area': area});
+      if (gu.isEmpty) return;
+      if (area != _area) {
+        _area = area;
+        _std = null;
+        _signlamp = null;
+        EventLog.instance.log('walk.area', {'area': area});
+      }
+      if (_std != null && _signlamp != null) return;
       // T249: 한쪽이 실패해도 다른 쪽은 받는다 — 11/24~12/24 기록에서 표준데이터가 매번
       // HTTP 500이라 경기도 자료를 요청조차 못 했다.
-      final std = await _tryFetch('std', () => _fetchStd(city, gu));
-      final signlamp = city == '경기도' && kGgKey.isNotEmpty
-          ? await _tryFetch('signlamp', () => _fetchSignlamp(gu))
-          : null;
-      _std = std ?? const [];
-      _signlamp = signlamp ?? const [];
-      if (std == null && signlamp == null) _area = null; // 1분 뒤 다시.
+      // T254: 못 받은 쪽만 1분 뒤 다시 받는다 — 12/26에 표준데이터가 0건으로 성공하자
+      // HTTP 500이던 경기도 자료를 다시 받지 않았다.
+      final std = _std ?? await _tryFetch('std', () => _fetchStd(city, gu));
+      final signlamp = _signlamp ??
+          (city == '경기도' && kGgKey.isNotEmpty
+              ? await _tryFetch('signlamp', () => _fetchSignlamp(gu))
+              : const <CrosswalkInfo>[]);
+      if (area != _area) return; // 받는 사이 다른 지역으로 넘어갔다.
+      _std = std;
+      _signlamp = signlamp;
       EventLog.instance.log('walk.data',
-          {'area': area, 'std': _std.length, 'signlamp': _signlamp.length});
+          {'area': area, 'std': std?.length, 'signlamp': signlamp?.length});
     } catch (e) {
-      _area = null;
       EventLog.instance.log('walk.error', {'where': 'area', 'e': '${e.runtimeType}'});
     }
   }

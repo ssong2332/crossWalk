@@ -84,6 +84,44 @@ void main() {
     await positions.close();
   });
 
+  // signlamp 쪽은 키가 있어야 요청한다: --dart-define=GG_KEY=x 로 돌릴 때만 시험.
+  for (final (failing, skip) in [
+    ('/openapi/tn_pubr_public_crosswalk_api', false),
+    ('/Signlamp', kGgKey.isEmpty),
+  ]) {
+    test('T254: $failing만 실패하면 그쪽만 다시 받고, 받은 쪽은 그대로 둔다', () async {
+      var down = true;
+      final calls = <String>[];
+      WalkInfoService.debugPositionSource = () => const Stream<Position>.empty();
+      WalkInfoService.debugHttpGet = (uri, headers) async {
+        if (uri.path == '/tmap/geo/reversegeocoding') {
+          return {
+            'addressInfo': {'city_do': '경기도', 'gu_gun': failing}
+          };
+        }
+        calls.add(uri.path);
+        if (down && uri.path == failing) throw const HttpException('HTTP 500');
+        return <String, dynamic>{}; // 0건으로 성공.
+      };
+      final w = WalkInfoService.instance;
+      await w.refreshArea(lat0, lon0);
+      expect(calls, contains(failing));
+      calls.clear();
+      down = false;
+      await w.refreshArea(lat0, lon0);
+      expect(calls, [failing]);
+      calls.clear();
+      await w.refreshArea(lat0, lon0);
+      expect(calls, isEmpty);
+      final data = EventLog.instance.earlyLines
+          .map((l) => jsonDecode(l) as Map<String, dynamic>)
+          .where((m) => m['ev'] == 'walk.data')
+          .toList();
+      final key = failing == '/Signlamp' ? 'signlamp' : 'std';
+      expect(data.map((m) => m[key]), [null, 0]);
+    }, skip: skip);
+  }
+
   test('5번: 경로 응답을 기다리는 사이 안내를 끝내면 늦은 응답을 버린다', () async {
     final positions = StreamController<Position>();
     final route = Completer<Map<String, dynamic>>();
