@@ -57,6 +57,9 @@ class GroundSee {
 
   /// 칸마다 가장 가까운 차도·막힘까지 거리(m). [survey]가 채운다.
   final _dist = Float64List(nx * ny);
+
+  /// T257(기록용): 마지막 [follow]에서 지도 길과 카메라 길이 5m 앞에서 향한 쪽(도).
+  double? mapDeg, camDeg;
   List<Vec> _last = [];
   int _choice = 0;
   final _slow = Float64List(4);
@@ -377,6 +380,8 @@ class GroundSee {
   /// 7m 너머는 지도 길을 카메라 길에 맞춰 돌려 잇는다. 못 정하면 까닭([why])만 준다.
   ({List<Vec>? line, String? why}) follow(List<Vec> map) {
     final want = aheadDeg(map);
+    mapDeg = want;
+    camDeg = null;
     if (want == null) return (line: map, why: null); // 목적지가 5m 안.
     var seen = 0, walk = 0;
     for (var iy = _r0; iy < _r1; iy++) {
@@ -389,7 +394,8 @@ class GroundSee {
     if (seen < 60 || walk < seen * _minWalk) return (line: null, why: 'floor');
     var cam = _trace(null);
     if (cam == null) return (line: null, why: 'floor');
-    var off = angleDiff(want, aheadDeg(cam)!);
+    camDeg = aheadDeg(cam);
+    var off = angleDiff(want, camDeg!);
     if (off.abs() > 60) return (line: null, why: 'apart');
     if (off.abs() > 35) {
       cam = _trace(want);

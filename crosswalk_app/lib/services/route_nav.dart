@@ -124,6 +124,20 @@ class RouteGeometry {
     return best;
   }
 
+  /// T257(기록용): [fix]에서 진행 거리로 20m 넘게 떨어졌는데 [p]까지 거리는 [slack]m 안으로
+  /// 비슷한 경로 위 다른 점 — 있으면 어느 갈래인지 위치만으로는 모른다. 없으면 null.
+  RouteFix? rival(math.Point<double> p, RouteFix fix, double slack) {
+    RouteFix? best;
+    for (var s = 0.0; s <= length; s += 2) {
+      if ((s - fix.s).abs() <= 20) continue;
+      final d = pointAt(s).distanceTo(p);
+      if (d <= fix.d + slack && (best == null || d < best.d)) {
+        best = RouteFix(s, d);
+      }
+    }
+    return best;
+  }
+
   /// 진행 거리 [s]의 경로 위 점(경로 밖이면 양 끝).
   math.Point<double> pointAt(double s) {
     if (pts.length < 2) return pts.isEmpty ? const math.Point(0, 0) : pts.first;

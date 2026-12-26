@@ -1480,6 +1480,7 @@ class _CameraScreenState extends State<CameraScreen>
       'ms': _hudMaxMs,
       if (_hudHeld > 0) 'held': _hudHeld,
       if (_groundHud.compassSpread case final sp?) 'sp': sp.round(),
+      ..._groundHud.debugAim,
     });
     _hudRuns = 0;
     _hudHeld = 0;

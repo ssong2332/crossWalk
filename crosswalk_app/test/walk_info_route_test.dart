@@ -328,6 +328,14 @@ void main() {
       await pumpEventQueue();
       expect(turns(), {...said, '경로는 왼쪽'}.toList(),
           reason: '꺾기 안내는 한 번만 나온다');
+      // T257: 횡단이 시작·끝난 순간의 자리가 남는다.
+      final marks = EventLog.instance.earlyLines
+          .map((l) => jsonDecode(l) as Map<String, dynamic>)
+          .where((m) => m['ev'] == 'walk.pos' && m['why'] != null)
+          .toList();
+      expect(marks.map((m) => m['why']), ['cw_on', 'cw_off']);
+      expect(marks.first['s'], lastM.round());
+      expect(marks.first['age'], isNotNull);
 
       await w.stop();
       await positions.close();

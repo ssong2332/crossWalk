@@ -51,6 +51,19 @@ void main() {
       expect(f.s, closeTo(50, 0.5));
       expect(f.d, closeTo(20, 0.5));
     });
+
+    test('T257: 두 갈래가 정확도 안에서 똑같이 가까우면 다른 갈래를 함께 준다', () {
+      // 북쪽 100m, 왼쪽 50m. (-25, 74)는 두 길에서 25m·26m.
+      final g = RouteGeometry.fromTmap(geo);
+      const p = math.Point(-25.0, 74.0);
+      final f = g.locate(p);
+      expect(f.s, closeTo(74, 1));
+      final r = g.rival(p, f, 5)!;
+      expect(r.s, closeTo(125, 2));
+      expect(r.d, closeTo(26, 0.5));
+      const near = math.Point(3.0, 50.0);
+      expect(g.rival(near, g.locate(near), 5), isNull);
+    });
   });
 
   test('turnType 판정표', () {

@@ -237,6 +237,18 @@ class GroundHud {
 
   double get clash => _see.clash;
 
+  /// T257(기록용): 지도 길·카메라 길이 향한 쪽(도), 카메라로 바로잡은 방위(도)와
+  /// 자리(m, GPS에서 옮긴 거리)·그 퍼짐(m). 좌표는 없다.
+  Map<String, Object?> get debugAim => {
+        if (_see.mapDeg case final m?) 'map': m.round(),
+        if (_see.camDeg case final c?) 'cam': c.round(),
+        if (_started && _est != null) ...{
+          'hfix': _see.headingFix.round(),
+          'pfix': _see.pos.distanceTo(_est!).round(),
+          'psd': _see.spread.round(),
+        },
+      };
+
   /// 가속도(m/s², 폰 좌표).
   void addAccel(double x, double y, double z, DateTime now) {
     final m = math.sqrt(x * x + y * y + z * z);

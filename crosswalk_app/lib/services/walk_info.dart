@@ -263,6 +263,7 @@ class WalkInfoService {
   DateTime? _viewAt;
   DateTime? _posLogAt;
   final _headingCheck = HeadingCheck();
+  bool _wasOnCw = false;
 
   /// T204: 카메라 화면 미니맵이 듣는다(RouteOverlay).
   final ValueNotifier<RouteView?> view = ValueNotifier(null);
@@ -514,12 +515,20 @@ class WalkInfoService {
 
   /// T230: 안내가 안 나온 까닭을 나중에 볼 수 있게 5초마다 진행 상태(좌표 없음).
   void _logPos(RouteFix fix, Position pos,
-      ({double? heading, String src}) h, DateTime now) {
+      ({double? heading, String src}) h, DateTime now,
+      {String? why}) {
     final last = _posLogAt;
-    if (last != null && now.difference(last).inSeconds < 5) return;
-    _posLogAt = now;
+    if (why == null) {
+      if (last != null && now.difference(last).inSeconds < 5) return;
+      _posLogAt = now;
+    }
     final nav = _nav;
     final turn = nav?.nextTurn(fix.s);
+    final target = nav?.targetBearing(fix.s);
+    final comp = circularStats(_compass);
+    final fixAt = _lastAt;
+    final rival = nav?.geo.rival(
+        nav.geo.frame.toXY(pos.latitude, pos.longitude), fix, pos.accuracy);
     EventLog.instance.log('walk.pos', {
       's': fix.s.round(),
       'd': fix.d.round(),
@@ -529,6 +538,16 @@ class WalkInfoService {
       'hsrc': h.src,
       if (turn != null) 'next': (turn.s - fix.s).round(),
       if (turn != null) 'type': turn.turnType,
+      // T257: 위치·나침반 오차를 나중에 재려고. 판정에는 쓰지 않는다.
+      if (why != null) 'why': why,
+      if (fixAt != null) 'age': now.difference(fixAt).inMilliseconds,
+      if (target != null && comp != null)
+        'rel': angleDiff(target, comp.mean).round(),
+      if (comp != null) 'sp': comp.spread.round(),
+      if (target != null && pos.speed >= 0.7)
+        'grel': angleDiff(target, pos.heading).round(),
+      if (rival != null) 's2': rival.s.round(),
+      if (rival != null) 'd2': rival.d.round(),
     });
   }
 
@@ -550,6 +569,12 @@ class WalkInfoService {
     final heading = _pickHeading().heading;
     final me = nav.geo.frame.toXY(pos.latitude, pos.longitude);
     final fix = nav.geo.locate(me);
+    // T257: 횡단이 시작·끝난 순간 앱이 생각한 자리(판정에는 쓰지 않는다).
+    final onCw = _feedback?.onCrosswalk ?? false;
+    if (onCw != _wasOnCw) {
+      _wasOnCw = onCw;
+      _logPos(fix, pos, _pickHeading(), now, why: onCw ? 'cw_on' : 'cw_off');
+    }
     final turn = nav.nextTurn(fix.s);
     final ahead = turn == null ? null : math.max(0.0, turn.s - fix.s);
     final lang = _feedback?.language ?? AppLanguage.ko;
