@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -33,14 +34,14 @@ void main() {
       },
     ]
   };
-  Position at(double northM) => Position(
+  Position at(double northM, {double eastM = 0, double heading = 0}) => Position(
         latitude: lat0 + northM / 110540,
-        longitude: lon0,
+        longitude: lon0 + eastM / (111320 * math.cos(lat0 * math.pi / 180)),
         timestamp: DateTime.now(),
         accuracy: 5,
         altitude: 0,
         altitudeAccuracy: 0,
-        heading: 0,
+        heading: heading,
         headingAccuracy: 0,
         speed: 1,
         speedAccuracy: 0,
@@ -58,6 +59,68 @@ void main() {
     WalkInfoService.debugPositionSource = null;
     WalkInfoService.debugHttpGet = null;
   });
+
+  test('T249: 표준데이터가 실패해도 멈추지 않고 상태 코드를 남긴다', () async {
+    final positions = StreamController<Position>();
+    WalkInfoService.debugPositionSource = () => positions.stream;
+    WalkInfoService.debugHttpGet = (uri, headers) async {
+      if (uri.path == '/tmap/geo/reversegeocoding') {
+        return {
+          'addressInfo': {'city_do': '경기도', 'gu_gun': '성남시 분당구'}
+        };
+      }
+      throw const HttpException('HTTP 500');
+    };
+    final w = WalkInfoService.instance;
+    expect(await w.start(FeedbackService()), isNull);
+    positions.add(at(0));
+    await pumpEventQueue();
+    final lines = EventLog.instance.earlyLines
+        .map((l) => jsonDecode(l) as Map<String, dynamic>)
+        .toList();
+    expect(lines.singleWhere((m) => m['ev'] == 'walk.error'),
+        allOf(containsPair('where', 'std'), containsPair('e', 'HTTP 500')));
+    expect(lines.where((m) => m['ev'] == 'walk.data'), hasLength(1));
+    await positions.close();
+  });
+
+  // signlamp 쪽은 키가 있어야 요청한다: --dart-define=GG_KEY=x 로 돌릴 때만 시험.
+  for (final (failing, skip) in [
+    ('/openapi/tn_pubr_public_crosswalk_api', false),
+    ('/Signlamp', kGgKey.isEmpty),
+  ]) {
+    test('T254: $failing만 실패하면 그쪽만 다시 받고, 받은 쪽은 그대로 둔다', () async {
+      var down = true;
+      final calls = <String>[];
+      WalkInfoService.debugPositionSource = () => const Stream<Position>.empty();
+      WalkInfoService.debugHttpGet = (uri, headers) async {
+        if (uri.path == '/tmap/geo/reversegeocoding') {
+          return {
+            'addressInfo': {'city_do': '경기도', 'gu_gun': failing}
+          };
+        }
+        calls.add(uri.path);
+        if (down && uri.path == failing) throw const HttpException('HTTP 500');
+        return <String, dynamic>{}; // 0건으로 성공.
+      };
+      final w = WalkInfoService.instance;
+      await w.refreshArea(lat0, lon0);
+      expect(calls, contains(failing));
+      calls.clear();
+      down = false;
+      await w.refreshArea(lat0, lon0);
+      expect(calls, [failing]);
+      calls.clear();
+      await w.refreshArea(lat0, lon0);
+      expect(calls, isEmpty);
+      final data = EventLog.instance.earlyLines
+          .map((l) => jsonDecode(l) as Map<String, dynamic>)
+          .where((m) => m['ev'] == 'walk.data')
+          .toList();
+      final key = failing == '/Signlamp' ? 'signlamp' : 'std';
+      expect(data.map((m) => m[key]), [null, 0]);
+    }, skip: skip);
+  }
 
   test('5번: 경로 응답을 기다리는 사이 안내를 끝내면 늦은 응답을 버린다', () async {
     final positions = StreamController<Position>();
@@ -112,14 +175,116 @@ void main() {
     await fb.dispose();
   });
 
-  // T239: 시뮬 12/23 auto_m1_9 — hold가 풀릴 때 서 있어 새 위치가 없으면 안내가 안 나왔다.
-  // auto_m3_5 s1047 — 마지막 위치가 멀면(12m 밖) 예고를 내지 않고 다음 위치를 기다린다.
-  for (final (after, lastM, said) in [
-    ('none', 97.0, ['왼쪽으로 도세요']),
-    ('crossed', 97.0, ['왼쪽으로 도세요']),
-    ('crossed', 82.0, <String>[]),
+  // 북쪽 경로에서 동쪽으로 걸으면 30m 전(25m)에 다시 찾고, 북쪽을 보면 찾지 않는다.
+  for (final (heading, n) in [(90.0, 1), (0.0, 0)]) {
+    test('T254: 진행 방향 $heading도로 옆 25m까지 멀어지면 재탐색 $n번', () async {
+      final positions = StreamController<Position>();
+      WalkInfoService.debugPositionSource = () => positions.stream;
+      WalkInfoService.debugHttpGet = (uri, headers) async =>
+          uri.path == '/tmap/routes/pedestrian' ? geo : <String, dynamic>{};
+      final fb = FeedbackService();
+      final w = WalkInfoService.instance;
+      expect(await w.start(fb), isNull);
+      positions.add(at(30));
+      await pumpEventQueue();
+      expect(await w.startRouteTo(dest), isNull);
+      for (final (eastM, wait) in [(5.0, 4100), (15.0, 4100), (25.0, 0)]) {
+        positions.add(at(30, eastM: eastM, heading: heading));
+        await Future<void>.delayed(Duration(milliseconds: wait));
+      }
+      await pumpEventQueue();
+      expect(
+          EventLog.instance.earlyLines
+              .map((l) => jsonDecode(l) as Map<String, dynamic>)
+              .where((m) => m['ev'] == 'walk.offroute'),
+          hasLength(n));
+      await w.stop();
+      await positions.close();
+      await fb.dispose();
+    });
+  }
+
+  // T254: 반경 검색이 오류(204 추정)거나 이름 맞는 곳이 없으면 전국 검색으로 넘어간다.
+  for (final (nearName, reqs, first) in [
+    ('스타필드 안성', 1, '스타필드 안성'),
+    ('김밥집', 2, '김밥집'),
+    (null, 2, '스타필드 서울'),
   ]) {
-    test('T239: 횡단이 $after로 끝나면 마지막 위치(${lastM}m)로 꺾기 안내만 다시 정한다', () async {
+    test('T254: 가까운 결과가 $nearName이면 요청 $reqs번', () async {
+      final positions = StreamController<Position>();
+      final queries = <Map<String, String>>[];
+      Map<String, dynamic> poi(String name, double northM) => {
+            'searchPoiInfo': {
+              'pois': {
+                'poi': [
+                  {
+                    'name': name,
+                    'frontLat': '${lat0 + northM / 110540}',
+                    'frontLon': '$lon0'
+                  }
+                ]
+              }
+            }
+          };
+      WalkInfoService.debugPositionSource = () => positions.stream;
+      WalkInfoService.debugHttpGet = (uri, headers) async {
+        if (uri.path != '/tmap/pois') return <String, dynamic>{};
+        queries.add(uri.queryParameters);
+        if (!uri.queryParameters.containsKey('radius')) {
+          return poi('스타필드 서울', 65000);
+        }
+        if (nearName == null) throw const HttpException('HTTP 204');
+        return poi(nearName, 1100);
+      };
+      final w = WalkInfoService.instance;
+      expect(await w.start(FeedbackService()), isNull);
+      positions.add(at(0));
+      await pumpEventQueue();
+      final r = await w.searchPlaces('스타필드');
+      expect(r.why, isNull);
+      expect(r.places.first.name, first);
+      expect(queries, hasLength(reqs));
+      expect(queries.first, containsPair('searchtypCd', 'R'));
+      expect(queries.first, containsPair('radius', '33'));
+      expect(queries.first, containsPair('centerLat', '$lat0'));
+      expect(queries.first, containsPair('centerLon', '$lon0'));
+      await positions.close();
+    });
+  }
+
+  test('T246: routeFix는 경로 안내 중에만 있고 마지막 위치를 준다', () async {
+    final positions = StreamController<Position>();
+    WalkInfoService.debugPositionSource = () => positions.stream;
+    WalkInfoService.debugHttpGet = (uri, headers) async =>
+        uri.path == '/tmap/routes/pedestrian' ? geo : <String, dynamic>{};
+    final fb = FeedbackService();
+    final w = WalkInfoService.instance;
+    expect(await w.start(fb), isNull);
+    positions.add(at(0));
+    await pumpEventQueue();
+    expect(w.routeFix, isNull);
+    expect(await w.startRouteTo(dest), isNull);
+    positions.add(at(10));
+    await pumpEventQueue();
+    final f = w.routeFix!;
+    expect(f.geo, same(w.nav!.geo));
+    expect(f.me.y, closeTo(10, 0.01));
+    expect(f.acc, 5);
+    w.stopRoute();
+    expect(w.routeFix, isNull);
+    await w.stop();
+    await positions.close();
+    await fb.dispose();
+  });
+
+  // T239: 시뮬 12/23 auto_m1_9 — hold가 풀릴 때 서 있어 새 위치가 없으면 안내가 안 나왔다.
+  // T257: 12/26 17:28:32 — 꺾는 곳이 12m 밖이면 예고를 내고, 뒤의 지점 안내도 막지 않는다.
+  for (final (after, lastM, said) in [
+    ('none', 97.0, ['경로는 왼쪽']),
+    ('crossed', 97.0, ['경로는 왼쪽']),
+    ('crossed', 82.0, ['20미터 앞 왼쪽']),
+  ]) {
+    test('T239: 횡단이 $after로 끝나면 마지막 위치(${lastM}m)로 길 안내를 다시 정한다', () async {
       final turnGeo = {
         'features': [
           ...geo['features']!,
@@ -161,13 +326,40 @@ void main() {
       unawaited(fb.alert('none', 0.9));
       positions.add(at(100));
       await pumpEventQueue();
-      expect(turns(), ['왼쪽으로 도세요'], reason: '꺾기 안내는 한 번만 나온다');
+      expect(turns(), {...said, '경로는 왼쪽'}.toList(),
+          reason: '꺾기 안내는 한 번만 나온다');
+      // T257: 횡단이 시작·끝난 순간의 자리가 남는다.
+      final marks = EventLog.instance.earlyLines
+          .map((l) => jsonDecode(l) as Map<String, dynamic>)
+          .where((m) => m['ev'] == 'walk.pos' && m['why'] != null)
+          .toList();
+      expect(marks.map((m) => m['why']), ['cw_on', 'cw_off']);
+      expect(marks.first['s'], lastM.round());
+      expect(marks.first['age'], isNotNull);
 
       await w.stop();
       await positions.close();
       await fb.dispose();
     });
   }
+
+  test('T257: 다 건넌 말에 다음 길이 최소 간격 없이 이어지고, 보통 꺾기 안내는 기다린다', () async {
+    final fb = FeedbackService();
+    final now = DateTime.now();
+    fb.audioPolicy.markFinished(FeedbackPriority.p1, now, now);
+    List<Object?> spoken() => EventLog.instance.earlyLines
+        .map((l) => jsonDecode(l) as Map<String, dynamic>)
+        .where((m) => m['ev'] == 'say' && m['act'] == 'speakNow')
+        .map((m) => m['text'])
+        .toList();
+    fb.announceTurn('경로는 왼쪽', () => '경로는 왼쪽', ({required again}) {});
+    expect(spoken(), isEmpty, reason: '보통은 최소 간격을 기다린다');
+    fb.announceTurn('20미터 앞 왼쪽', () => '20미터 앞 왼쪽', ({required again}) {},
+        skipGap: true);
+    expect(spoken(), ['20미터 앞 왼쪽']);
+    await pumpEventQueue();
+    await fb.dispose();
+  });
 
   test('T241: 기다리던 꺾기 안내는 횡단에 들어가면 말하지 않고, 다 건너면 다시 정한다', () async {
     final turnGeo = {
@@ -202,7 +394,7 @@ void main() {
     fb.audioPolicy.markStarted(FeedbackPriority.p0, message: 'x');
     positions.add(at(97));
     await pumpEventQueue();
-    expect(texts('walk.turn'), ['왼쪽으로 도세요']);
+    expect(texts('walk.turn'), ['경로는 왼쪽']);
     expect(w.nav!.asking, isNotNull);
 
     unawaited(fb.alert('front', 0.9));
@@ -210,11 +402,11 @@ void main() {
     fb.audioPolicy.markFinished(FeedbackPriority.p0, now, now);
     await Future<void>.delayed(const Duration(milliseconds: 2500));
     expect(w.nav!.asking, isNull);
-    expect(texts('say.cancel'), contains('왼쪽으로 도세요'));
+    expect(texts('say.cancel'), contains('경로는 왼쪽'));
 
     unawaited(fb.alert('crossed', 0.9));
     await pumpEventQueue();
-    expect(texts('walk.turn'), ['왼쪽으로 도세요', '왼쪽으로 도세요']);
+    expect(texts('walk.turn'), ['경로는 왼쪽', '경로는 왼쪽']);
 
     await w.stop();
     await positions.close();

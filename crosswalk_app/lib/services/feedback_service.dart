@@ -21,10 +21,14 @@ enum HeldRecoveryVerdict { wait, speak, cancel, expire }
 /// T230(사용자 결정 2026-12-11): 폰 진동의 긴급도 — 급할수록 길고 빠르게.
 /// 주의 = 짧게 1번, 경고 = 짧게 빠르게 3번, 긴급 = 길게 3번.
 /// 이탈 방향 진동(반복 간격 0.6/0.35/0.3초, T139·T146)은 이미 단계별로 빨라지므로 그대로.
-enum Urgency { info, warn, urgent }
+/// T255(사용자 승인 2026-12-27): 말이 없는 장애물(warn)과 겹치지 않게, 경로가 틀림(route) =
+/// 짧게 2번, 오토바이·자전거(bike) = 길고 짧게 1번씩을 나눴다.
+enum Urgency { info, route, bike, warn, urgent }
 
 List<int> urgencyPattern(Urgency u) => switch (u) {
       Urgency.info => const [0, 80],
+      Urgency.route => const [0, 120, 80, 120],
+      Urgency.bike => const [0, 300, 120, 100],
       Urgency.warn => const [0, 120, 80, 120, 80, 120],
       Urgency.urgent => const [0, 450, 100, 450, 100, 450],
     };
@@ -106,6 +110,9 @@ class FeedbackService {
 
   /// T146 C: 지금 서 있는가(`CameraScreen`이 각도·위치 평활과 반대 전환 지연에 쓴다).
   bool isStillAt(DateTime now) => stillness.isStillAt(now);
+
+  /// T253: 횡단 시작 문이 쓰는 흔들림 값(센서가 없거나 멈췄으면 null).
+  double? motionAt(DateTime now) => stillness.motionAt(now);
 
   /// T137(사용자 승인 결정 5): 흔들림 값(`mot`)을 남기는 간격. `still`은 바뀌는
   /// 순간에만 남아 0.35~0.6 사이 분포를 볼 수 없었다(`train/field_1026/report.md`).
@@ -549,6 +556,12 @@ class FeedbackService {
 
   static const _cooldownSeconds = 3;
 
+  /// T253(사용자 승인 2026-12-27): "앞에 횡단보도"만 이만큼 지나야 다시 말한다. 횡단 시작
+  /// 문이 거짓 진입을 approach로 낮춰 이 말이 늘었다(12/26 재생 12 → 21번, 20초면 18번).
+  /// 횡단이 시작되면 종전 3초로 — 바로 이어지는 다음 횡단보도는 새로 알려야 한다.
+  static const approachRepeat = Duration(seconds: 20);
+  bool _startedSinceApproachSaid = false;
+
   // T38: exposes whether TTS speech / vibration are currently active, so
   // the UI can show "음성 재생 중 / 진동 중" indicator pills. Read-only
   // ValueNotifiers (flutter/foundation, not a widget import) keep the
@@ -822,6 +835,9 @@ class FeedbackService {
   ) {
     final approachAt = _lastApproachAt;
     if (detectedClass == 'approach') _lastApproachAt = now;
+    if (DirectionResolver.isOnCrosswalk(detectedClass)) {
+      _startedSinceApproachSaid = true;
+    }
     // T157 A: 서 있어서 미뤄 둔 진입 안내 — 위에서 걸음이 시작되면 말하고, 위를
     // 벗어나면 버린다(버린 뒤에는 이번 판정을 평소대로 본다).
     final awaitAt = _entryAwaitWalkAt;
@@ -922,10 +938,14 @@ class FeedbackService {
     // T123: 같은 문장만 3초 안에 다시 말하지 않는다(떨림 방지). 다른 진행 안내는
     // 서로 막지 않는다.
     final last = _lastPhaseAt[message];
-    if (last != null && now.difference(last).inSeconds < _cooldownSeconds) {
+    final repeat = approaching && !_startedSinceApproachSaid
+        ? approachRepeat
+        : const Duration(seconds: _cooldownSeconds);
+    if (last != null && now.difference(last) < repeat) {
       return null;
     }
     _lastPhaseAt[message] = now;
+    if (approaching) _startedSinceApproachSaid = false;
     return message;
   }
 
@@ -1332,6 +1352,20 @@ class FeedbackService {
       audioPolicy.markFinished(priority, start, end,
           current: current, countBudget: !userReq);
       onEnd?.call(result);
+      // T247: '건넜습니다'가 차도·차량 경고에 끊겼으면 버리지 않고 그 경고 뒤에 다시 말한다
+      // (12/24 18:08:19 0.05초 만에 끊겨 못 들음). 상한은 처음 요청부터 8초 그대로이고,
+      // 그사이 새 횡단이 시작되면 T187이 지운다.
+      if (!current &&
+          message.startsWith(phase.crossedCrosswalkMessage) &&
+          audioPolicy.activeRank == P0Rank.danger &&
+          audioPolicy.putPending(priority, message, firstAt)) {
+        EventLog.instance.log('say', {
+          'text': message,
+          'p': priority.index,
+          'act': SpeechAction.queue.name,
+          'why': 'cut_danger',
+        });
+      }
       // T131: 끼워 넣은 진입 안내가 끝나면(끊겼어도) 기다리게 한 P0를 내보낸다.
       // T132 ②: 바로 재생된 진입 안내도 같다.
       if (inserted) _releaseInsertHeld();
@@ -1947,6 +1981,7 @@ class FeedbackService {
     _drainTimer = null;
     audioPolicy.clearPending();
     _dropTurn();
+    cancelSignal('settings');
     _insertHoldTimer?.cancel();
     _insertHoldTimer = null;
     _insertHeld = null;
@@ -2317,7 +2352,7 @@ class FeedbackService {
   Future<void> vibrateUrgency(Urgency u, String kind) =>
       _surfaceVibrate(kind, urgencyPattern(u));
 
-  /// T232: 다가오는 차량 안내. 차 = P0 danger + 긴급 진동, 오토바이·자전거 = P1 + 경고 진동.
+  /// T232: 다가오는 차량 안내. 차 = P0 danger + 긴급 진동, 오토바이·자전거 = P1 + 길고 짧은 진동(T255).
   /// danger인 까닭(AudioPolicy.decide): 이탈 경고(deviation)를 끊을 수 있으면서 이탈 경고에
   /// 되끊기지 않는 유일한 순위 — 바로 앞을 지나는 차는 차도 진입과 같은 외부 위험이다.
   /// requestedAt을 넘기지 않는다(P0 TTL 1초).
@@ -2327,10 +2362,10 @@ class FeedbackService {
     unawaited(_speak(message,
         priority: car ? FeedbackPriority.p0 : FeedbackPriority.p1,
         rank: P0Rank.danger));
-    await vibrateUrgency(car ? Urgency.urgent : Urgency.warn, 'vehicle');
+    await vibrateUrgency(car ? Urgency.urgent : Urgency.bike, 'vehicle');
   }
 
-  /// T233(사용자 결정 2026-12-12): 가까운 사람(볼라드는 새 모델 뒤) — **진동만**(음성 없음), 경고(warn).
+  /// T233(사용자 결정 2026-12-12): 가까운 사람·낮은 장애물 — **진동만**(음성 없음), 경고(warn).
   /// 가장 낮은 순위: 이탈 방향 진동이 반복 중([directionTimer])이거나 다른 진동이 나가는
   /// 중([isVibrating])이면 끊지 않고 내지 않는다(false — 부른 쪽은 쿨다운을 걸지 않는다).
   bool obstacleAlert() {
@@ -2419,6 +2454,9 @@ class FeedbackService {
       _lastRawClass == 'left' ||
       _lastRawClass == 'right';
 
+  /// T257: 마지막 판정이 '다 건넘'인가. [onLeftCrosswalk]에서 '건넘 없이 풀림'과 가른다.
+  bool get justCrossed => _lastRawClass == 'crossed';
+
   /// T198: 경로 안내("N미터 앞 횡단보도", "목적지 근처") — 1회성 사실이라 P1.
   /// T207 ①: [userRequested]면 사용자가 요청한 낭독(검색 목록)이라 무음 예산 밖이다.
   /// T231: [supersedes]면 재생 중·대기 중인 P1(검색 목록 낭독 등)을 끊고 대신한다
@@ -2453,10 +2491,13 @@ class FeedbackService {
   /// [text]로 지금 말할 문장을 다시 받고(null이면 버림), 끝까지 말하지 못하면 한 번 더
   /// 말한다. [done]은 끝났을 때 한 번 — again이면 말하지 못해 나중에 다시 정해야 한다.
   /// [asked]는 처음 요청한 문장(기록용). 새 안내가 오면 기다리던 안내를 대신한다.
+  /// T257: [skipGap]이면 직전 발화 뒤 최소 간격을 기다리지 않는다("다 건넜어요."에 바로
+  /// 이어지는 다음 길).
   void announceTurn(String asked, String? Function() text,
-      void Function({required bool again}) done) {
+      void Function({required bool again}) done,
+      {bool skipGap = false}) {
     _turn?.done(again: false);
-    _turn = _TurnCue(asked, text, done);
+    _turn = _TurnCue(asked, text, done, skipGap);
     _pumpTurn();
     if (_turn != null) {
       EventLog.instance.log('say', {
@@ -2482,7 +2523,10 @@ class FeedbackService {
     if (active == FeedbackPriority.p0 ||
         active == FeedbackPriority.p1 ||
         audioPolicy.pendingPriority != null ||
-        (active == null && gapEnd != null && DateTime.now().isBefore(gapEnd))) {
+        (!cue.skipGap &&
+            active == null &&
+            gapEnd != null &&
+            DateTime.now().isBefore(gapEnd))) {
       _turnTimer = Timer(_turnPoll, _pumpTurn);
       return;
     }
@@ -2493,8 +2537,10 @@ class FeedbackService {
           .log('say.cancel', {'text': cue.asked, 'why': 'turn_stale'});
       return;
     }
-    unawaited(_speak(text, priority: FeedbackPriority.p1, mustSay: true,
-        onEnd: (result) {
+    unawaited(_speak(text,
+        priority: FeedbackPriority.p1,
+        mustSay: true,
+        afterP0: cue.skipGap, onEnd: (result) {
       if (result != 'done' && !cue.retried && _turn == null) {
         cue.retried = true;
         _turn = cue;
@@ -2510,6 +2556,97 @@ class FeedbackService {
     _turnTimer = null;
     _turn?.done(again: true);
     _turn = null;
+  }
+
+  /// T256: 바닥 신호등 색 안내(P1). [announceTurn]처럼 대기 슬롯을 쓰지 않고 여기서 차례를
+  /// 기다렸다가, 말하기 직전에 [text]로 지금 색의 문장을 다시 받는다(null이면 버리고
+  /// [dropped]를 부른다). 새 색이 오면 기다리던 색을 대신한다. 무음 예산으로 버리지 않는다.
+  ///
+  /// 초록을 말한 뒤의 [red]는 바로잡는 말이라 최소 간격·대기 슬롯을 기다리지 않고, 초록을
+  /// 말하는 중이면 끊는다. 차량·이탈(P0)과 다른 P1은 끊지 않는다.
+  void announceSignal(
+      {required bool red,
+      required String? Function() text,
+      required void Function() dropped}) {
+    final cue = _SignalCue(red, text, dropped);
+    _signal = _lastSignal = cue;
+    _pumpSignal();
+    if (_signal != null) {
+      EventLog.instance.log('say', {
+        'text': _signalLabel(cue),
+        'p': FeedbackPriority.p1.index,
+        'act': SpeechAction.queue.name,
+        'why': 'sig_wait',
+      });
+    }
+  }
+
+  _SignalCue? _signal; // 차례를 기다리는 색
+  _SignalCue? _lastSignal; // 마지막으로 요청된 색 — 끊긴 옛 색을 다시 말하지 않게
+  String? _greenSaid; // 마지막으로 말한 색이 초록이면 그 문장
+  Timer? _signalTimer;
+
+  String _signalLabel(_SignalCue cue) {
+    final s = AppStrings.of(_language);
+    return cue.red ? s.floorSignalRedMessage : s.floorSignalGreenMessage;
+  }
+
+  void _pumpSignal() {
+    _signalTimer?.cancel();
+    _signalTimer = null;
+    final cue = _signal;
+    if (cue == null) return;
+    final active = audioPolicy.activePriority;
+    final fix = cue.red && _greenSaid != null;
+    final cutGreen = fix &&
+        active == FeedbackPriority.p1 &&
+        audioPolicy.activeMessage == _greenSaid;
+    final gapEnd = audioPolicy.nextAllowedAt;
+    if (!cutGreen &&
+        (active == FeedbackPriority.p0 ||
+            active == FeedbackPriority.p1 ||
+            (!fix &&
+                (audioPolicy.pendingPriority != null ||
+                    (active == null &&
+                        gapEnd != null &&
+                        DateTime.now().isBefore(gapEnd)))))) {
+      _signalTimer = Timer(_turnPoll, _pumpSignal);
+      return;
+    }
+    _signal = null;
+    final text = cue.text();
+    if (text == null) {
+      EventLog.instance
+          .log('say.cancel', {'text': _signalLabel(cue), 'why': 'sig_stale'});
+      cue.dropped();
+      return;
+    }
+    _greenSaid = cue.red ? null : text;
+    unawaited(_speak(text,
+        priority: FeedbackPriority.p1,
+        mustSay: true,
+        supersedes: cutGreen,
+        afterP0: fix, onEnd: (result) {
+      // 경고에 끊겼거나 재생하지 못했으면 한 번 더(색은 그때 다시 확인).
+      if (result != 'done' && !cue.retried && identical(_lastSignal, cue)) {
+        cue.retried = true;
+        _signal = cue;
+        _pumpSignal();
+      }
+    }));
+  }
+
+  /// T256: 기다리던 색 안내를 버린다(횡단 시작·설정 끔·설정 화면).
+  void cancelSignal(String why) {
+    _signalTimer?.cancel();
+    _signalTimer = null;
+    final cue = _signal;
+    _signal = _lastSignal = null;
+    _greenSaid = null;
+    if (cue != null) {
+      EventLog.instance
+          .log('say.cancel', {'text': _signalLabel(cue), 'why': why});
+    }
   }
 
   /// T231: 말로 검색 — 듣기 전에 재생 중인 음성을 멈춰 마이크가 앱 목소리를 듣지 않게.
@@ -2542,6 +2679,7 @@ class FeedbackService {
     _vibModule?.onLinkAnnounce = null;
     _vibModule?.onNotFoundAnnounce = null;
     _dropTurn();
+    cancelSignal('dispose');
     await _tts.stop();
     _vibrationTimer?.cancel();
     _drainTimer?.cancel();
@@ -2562,5 +2700,15 @@ class _TurnCue {
   final String? Function() text;
   final void Function({required bool again}) done;
   bool retried = false;
-  _TurnCue(this.asked, this.text, this.done);
+  final bool skipGap;
+  _TurnCue(this.asked, this.text, this.done, this.skipGap);
+}
+
+/// T256: 말할 차례를 기다리는 바닥 신호등 색 하나([FeedbackService.announceSignal]).
+class _SignalCue {
+  final bool red;
+  final String? Function() text;
+  final void Function() dropped;
+  bool retried = false;
+  _SignalCue(this.red, this.text, this.dropped);
 }

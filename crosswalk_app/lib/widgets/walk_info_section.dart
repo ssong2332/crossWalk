@@ -115,7 +115,7 @@ class _WalkInfoSectionState extends State<WalkInfoSection> {
       final m = why != null
           ? _reason(why)
           : _ko
-              ? '${_svc.destName}까지 $d미터 안내합니다'
+              ? '${_svc.destName}까지 $d미터, 안내 시작'
               : 'Guiding to ${_svc.destName}, $d meters';
       msg = m;
       setState(() {

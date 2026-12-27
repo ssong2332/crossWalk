@@ -80,14 +80,23 @@ class VehicleApproach {
   /// 직전 상자와 같은 차로 볼 IoU(탐욕 매칭). 추정값 — 실기기로 조정.
   static const matchIoU = 0.2;
 
+  /// T247: 자동차 상자의 높이가 검출 한 번에 이 배율을 넘게 바뀌면 다른 차로 본다.
+  /// 폰을 돌리면 옆에 선 작은 차 상자가 큰 차 상자로 이어져 서 있는 차에 "다가옵니다"가
+  /// 나왔다(12/24 낮 7번 중 6번·밤 6번 중 5번 거짓, 추정). 녹화 재현(로컬 `train/vehicle_t247`, 저장소에 없음)에서
+  /// 거짓은 한 번에 1.5~2.2배, 다가온 차는 1.06~1.34배였다. 오토바이·자전거에는 쓰지
+  /// 않는다 — 진짜 다가온 스쿠터가 한 번에 1.5배 넘게 커졌다(12/14 17:07:43).
+  static const maxCarStep = 1.5;
+
   /// 이만큼 안 보이면 트랙을 지운다. 추정값(검출 약 3~6회/초에서 몇 번 놓쳐도 이어지게).
   static const trackTtl = Duration(milliseconds: 1200);
 
-  /// 커짐 규칙: 1초 안에 **높이**가 1.118배(= 넓이 1.25배) 이상(거리 약 11% 줄어듦, 추정값).
+  /// 커짐 규칙: 1초 안에 **높이**가 1.2배(= 넓이 1.44배) 이상(거리 약 17% 줄어듦, 추정값). T254(사용자
+  /// 승인 2026-12-27): 종전 1.118은 12/26 경고 53건 중 서 있는 것이 19건. 1.2면 9건, 다가온
+  /// 17건은 그대로(하루 판정표에 값만 대 봄). 1.25는 12/14 눈앞 오토바이를 놓쳐 쓰지 않음.
   /// T234(12/13 실기기): 넓이로 보면 옆으로 지나가거나 화면에 들어오는 차(가로만 늘어남)도
   /// 커짐이 돼 서 있을 때 29건이 울렸다(넓이 배율 11~16배까지). 다가오면 높이가 커진다.
   static const growWindow = Duration(seconds: 1);
-  static const growRatio = 1.118;
+  static const growRatio = 1.2;
 
   /// T234: 걷는 중에는 내가 다가가도 상자가 커진다(1.3 m/s로 10 m 앞 정지 차 1.15배,
   /// 4 m 앞 1.48배 — 핀홀 근사). 12/13 실기기에서 경고 72건 중 43건이 걷는 중(주차 스쿠터·
@@ -149,7 +158,9 @@ class VehicleApproach {
     for (final t in _tracks) {
       for (var i = 0; i < boxes.length; i++) {
         final iou = boxIoU(t.box, boxes[i]);
-        if (iou >= matchIoU) pairs.add((iou, t, i));
+        if (iou >= matchIoU && !_otherCar(t.box, boxes[i])) {
+          pairs.add((iou, t, i));
+        }
       }
     }
     pairs.sort((a, b) => b.$1.compareTo(a.$1));
@@ -180,6 +191,12 @@ class VehicleApproach {
     }
     return null;
   }
+
+  /// T247: 자동차끼리 크기가 [maxCarStep]배 넘게 다르면 다른 차.
+  static bool _otherCar(VehicleBox a, VehicleBox b) =>
+      a.kind == VehicleKind.car &&
+      b.kind == VehicleKind.car &&
+      math.max(a.h, b.h) > maxCarStep * math.min(a.h, b.h);
 
   /// 트랙에 새 상자를 붙이고 다가옴 규칙을 본다.
   VehicleAlert? _approach(
@@ -306,10 +323,10 @@ class VehicleSummary {
 String vehicleMessage(VehicleKind kind, int clock, AppLanguage lang) {
   final ko = lang == AppLanguage.ko;
   final name = switch (kind) {
-    VehicleKind.car => ko ? '차' : 'Car',
+    VehicleKind.car => ko ? '차량' : 'Car',
     VehicleKind.motorcycle => ko ? '오토바이' : 'Motorcycle',
     VehicleKind.bicycle => ko ? '자전거' : 'Bicycle',
   };
   final where = clockPhrase(clock, lang);
-  return ko ? '$name가 다가옵니다, $where' : '$name approaching, $where';
+  return ko ? '$name $clock시 접근' : '$name approaching, $where';
 }
