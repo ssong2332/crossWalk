@@ -80,6 +80,13 @@ class VehicleApproach {
   /// 직전 상자와 같은 차로 볼 IoU(탐욕 매칭). 추정값 — 실기기로 조정.
   static const matchIoU = 0.2;
 
+  /// T247: 자동차 상자의 높이가 검출 한 번에 이 배율을 넘게 바뀌면 다른 차로 본다.
+  /// 폰을 돌리면 옆에 선 작은 차 상자가 큰 차 상자로 이어져 서 있는 차에 "다가옵니다"가
+  /// 나왔다(12/24 낮 7번 중 6번·밤 6번 중 5번 거짓, 추정). 녹화 재현(로컬 `train/vehicle_t247`, 저장소에 없음)에서
+  /// 거짓은 한 번에 1.5~2.2배, 다가온 차는 1.06~1.34배였다. 오토바이·자전거에는 쓰지
+  /// 않는다 — 진짜 다가온 스쿠터가 한 번에 1.5배 넘게 커졌다(12/14 17:07:43).
+  static const maxCarStep = 1.5;
+
   /// 이만큼 안 보이면 트랙을 지운다. 추정값(검출 약 3~6회/초에서 몇 번 놓쳐도 이어지게).
   static const trackTtl = Duration(milliseconds: 1200);
 
@@ -149,7 +156,9 @@ class VehicleApproach {
     for (final t in _tracks) {
       for (var i = 0; i < boxes.length; i++) {
         final iou = boxIoU(t.box, boxes[i]);
-        if (iou >= matchIoU) pairs.add((iou, t, i));
+        if (iou >= matchIoU && !_otherCar(t.box, boxes[i])) {
+          pairs.add((iou, t, i));
+        }
       }
     }
     pairs.sort((a, b) => b.$1.compareTo(a.$1));
@@ -180,6 +189,12 @@ class VehicleApproach {
     }
     return null;
   }
+
+  /// T247: 자동차끼리 크기가 [maxCarStep]배 넘게 다르면 다른 차.
+  static bool _otherCar(VehicleBox a, VehicleBox b) =>
+      a.kind == VehicleKind.car &&
+      b.kind == VehicleKind.car &&
+      math.max(a.h, b.h) > maxCarStep * math.min(a.h, b.h);
 
   /// 트랙에 새 상자를 붙이고 다가옴 규칙을 본다.
   VehicleAlert? _approach(

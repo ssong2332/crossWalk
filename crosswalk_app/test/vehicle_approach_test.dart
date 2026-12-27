@@ -241,6 +241,39 @@ void main() {
     });
   });
 
+  group('T247 다른 차로 이어짐', () {
+    test('폰을 돌려 옆 차 상자가 큰 차 상자로 이어져도 알리지 않음(12/24 12:59:01)', () {
+      final v = VehicleApproach();
+      const small = VehicleBox(2, 0.9, 0.50, 0.19, 0.81, 0.242);
+      const big = VehicleBox(7, 0.9, 0.53, 0.20, 0.91, 0.291);
+      expect(boxIoU(small, big), greaterThan(VehicleApproach.matchIoU));
+      v.update([small], at(0), gate: true, hfovDeg: fov, walking: true);
+      expect(v.update([big], at(300), gate: true, hfovDeg: fov, walking: true),
+          isNull);
+      // 큰 차가 그대로 서 있으면 뒤에도 조용하다.
+      expect(v.update([big], at(600), gate: true, hfovDeg: fov, walking: true),
+          isNull);
+    });
+
+    test('조금씩 커지는 진짜 차는 걷는 중에도 알림(12/24 12:59:16 비율)', () {
+      final v = VehicleApproach();
+      VehicleAlert? a;
+      for (final (ms, h) in [(0, 0.070), (300, 0.080), (600, 0.093), (900, 0.108)]) {
+        a = v.update([box(0.5, h)], at(ms), gate: true, hfovDeg: fov, walking: true);
+      }
+      expect(a, isNotNull);
+    });
+
+    test('오토바이는 한 번에 1.5배 넘게 커져도 알림(12/14 17:07:43 스쿠터)', () {
+      final v = VehicleApproach();
+      v.update([box(0.62, 0.103, cls: 3)], at(0),
+          gate: true, hfovDeg: fov, walking: true);
+      final a = v.update([box(0.67, 0.166, cls: 3)], at(300),
+          gate: true, hfovDeg: fov, walking: true);
+      expect(a!.kind, VehicleKind.motorcycle);
+    });
+  });
+
   group('차량 파악 모드', () {
     /// 처리 프레임마다 모드를 갱신하고, 켜져 있을 때만 검출기를 부른다(camera_screen과 같은 순서).
     int detectorCalls(VehicleMode m, List<(int, String)> frames) {
