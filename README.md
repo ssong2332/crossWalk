@@ -55,7 +55,7 @@ Flutter 3.32.2 (Dart SDK `>=3.0.0 <4.0.0`), `StatefulWidget`/`setState`. Android
 
 ## 빌드와 실행
 
-명령은 검증된 원문만 적습니다. 전체 목록과 검증 날짜는 `CLAUDE.md`의 "Verified Commands" 표에 있습니다.
+명령은 검증된 원문만 적습니다. 앱 빌드·테스트 명령은 `CLAUDE.md`의 "Verified Commands" 표에, 나머지 명령과 자세한 검증 기록은 `docs/Commands.md`에 있습니다.
 
 `crosswalk_app/`에서:
 ```
