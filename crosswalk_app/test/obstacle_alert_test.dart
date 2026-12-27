@@ -1,5 +1,6 @@
 // T233: 가까움 판정, 쿨다운, YOLOX 상자 옮기기, 개발용 상자 좌표 변환(cover). ONNX 세션 없이.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,6 +64,61 @@ void main() {
       final got = a.pick([box(obsBollard, 0.6, 0.0, 0.6, 0.2, 0.95)], t0)!;
       expect(got.cls, obsBollard);
       expect(got.side, 'left');
+    });
+
+    test('T248 내 그림자(위 끝이 낮고 화면 맨 아래에 닿는 사람)는 알리지 않음', () {
+      final a = ObstacleAlerter();
+      // 12/24 18:10:40 바닥 그림자(높이 0.421).
+      final shadow = box(obsPerson, 0.65, 0.5, 0.579, 0.9, 1.0);
+      expect(a.pick([shadow], t0), isNull);
+      // 그림자가 있어도 옆의 진짜 사람은 알린다.
+      expect(a.pick([shadow, box(obsPerson, 0.9, 0, 0.6, 0.2, 0.9)], t0)!.side,
+          'left');
+      // 맨 아래에 닿아도 위 끝이 높으면(서 있는 사람) 알린다.
+      expect(a.pick([box(obsPerson, 0.9, 0.4, 0.47, 0.6, 1.0)], t0), isNotNull);
+      // 키가 작아도 발이 화면 안에 보이면(어린이·앉은 사람) 알린다.
+      expect(a.pick([box(obsPerson, 0.9, 0.4, 0.6, 0.6, 0.96)], t0), isNotNull);
+      // 볼라드는 원래 낮고 맨 아래에 닿을 수 있다 — 그대로 알린다.
+      expect(a.pick([box(obsBollard, 0.9, 0.4, 0.6, 0.6, 1.0)], t0), isNotNull);
+    });
+
+    // 폰을 [deg]도 숙이고 똑바로 든 자세.
+    PhoneUp tilt(double deg) {
+      final a = deg * math.pi / 180;
+      return (x: 0, y: math.cos(a), z: math.sin(a));
+    }
+
+    test('T252 옆 거리: 가운데는 0, 좌우 대칭, 옆으로 갈수록 커짐', () {
+      final up = tilt(20);
+      expect(sideOffsetM(box(obsBollard, 1, 0.45, 0.6, 0.55, 0.9), up), 0);
+      final r = sideOffsetM(box(obsBollard, 1, 0.85, 0.6, 0.95, 0.9), up)!;
+      final l = sideOffsetM(box(obsBollard, 1, 0.05, 0.6, 0.15, 0.9), up)!;
+      expect(r, greaterThan(0));
+      expect(l, closeTo(-r, 1e-9));
+      // 분석 스크립트(train/path_t252/rule.py)와 같은 값.
+      expect(r, closeTo(0.470, 0.001));
+      // 폰이 옆으로 기울어도 바닥의 같은 쪽을 가리킨다(부호가 뒤집히지 않음).
+      const roll = 0.1;
+      expect(
+          sideOffsetM(box(obsBollard, 1, 0.85, 0.6, 0.95, 0.9),
+              (x: roll, y: math.sqrt(1 - roll * roll - 0.1), z: math.sqrt(0.1)))!,
+          greaterThan(0));
+      // 눕혔으면 모름.
+      expect(sideOffsetM(box(obsBollard, 1, 0.85, 0.6, 0.95, 0.9), tilt(80)),
+          isNull);
+    });
+
+    test('T252 앞길에 있는 것만 알리고 옆으로 지나칠 것은 passed에 남긴다', () {
+      final a = ObstacleAlerter();
+      final side = box(obsBollard, 0.9, 0.85, 0.5, 0.95, 0.9);
+      final ahead = box(obsBollard, 0.9, 0.45, 0.6, 0.55, 0.9);
+      expect(a.pick([side], t0, up: tilt(20)), isNull);
+      expect(a.passed!.alert.side, 'right');
+      // 옆 것이 더 커도 앞의 것을 알린다.
+      expect(a.pick([side, ahead], t0, up: tilt(20))!.side, 'front');
+      expect(a.passed, isNull, reason: '같은 쪽은 4초에 한 번만 기록');
+      // 자세를 모르면 종전대로 알린다.
+      expect(a.pick([side], t0), isNotNull);
     });
 
     test('여럿이면 가장 큰 것, 쪽은 가로 3등분', () {
