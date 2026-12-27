@@ -533,14 +533,35 @@ class WalkInfoService {
       if (area == _area || gu.isEmpty) return;
       _area = area;
       EventLog.instance.log('walk.area', {'area': area});
-      _std = await _fetchStd(city, gu);
-      _signlamp =
-          city == '경기도' && kGgKey.isNotEmpty ? await _fetchSignlamp(gu) : const [];
+      // T249: 한쪽이 실패해도 다른 쪽은 받는다 — 11/24~12/24 기록에서 표준데이터가 매번
+      // HTTP 500이라 경기도 자료를 요청조차 못 했다.
+      final std = await _tryFetch('std', () => _fetchStd(city, gu));
+      final signlamp = city == '경기도' && kGgKey.isNotEmpty
+          ? await _tryFetch('signlamp', () => _fetchSignlamp(gu))
+          : null;
+      _std = std ?? const [];
+      _signlamp = signlamp ?? const [];
+      if (std == null && signlamp == null) _area = null; // 1분 뒤 다시.
       EventLog.instance.log('walk.data',
           {'area': area, 'std': _std.length, 'signlamp': _signlamp.length});
     } catch (e) {
       _area = null;
       EventLog.instance.log('walk.error', {'where': 'area', 'e': '${e.runtimeType}'});
+    }
+  }
+
+  /// 실패하면 기록하고 null. 상태 코드(`HTTP 500`)를 남기되, 주소(키)가 붙는 toString은
+  /// 쓰지 않는다.
+  Future<List<CrosswalkInfo>?> _tryFetch(
+      String where, Future<List<CrosswalkInfo>> Function() fetch) async {
+    try {
+      return await fetch();
+    } catch (e) {
+      EventLog.instance.log('walk.error', {
+        'where': where,
+        'e': e is HttpException ? e.message : '${e.runtimeType}',
+      });
+      return null;
     }
   }
 
