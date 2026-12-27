@@ -226,7 +226,7 @@ void main() {
       testWidgets('촉각 악보', (t) async {
         final tl = ScoreTimeline();
         final now = DateTime(2026, 11, 25, 12);
-        tl.add('say', {'text': '왼쪽으로 가세요', 'act': 'play'}, now);
+        tl.add('say', {'text': '왼쪽으로 가세요', 'act': 'speakNow'}, now);
         await pumpAt(
             t,
             scale,

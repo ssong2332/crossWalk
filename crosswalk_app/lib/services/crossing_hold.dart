@@ -72,6 +72,12 @@ import 'direction_resolver.dart';
 ///   | hold      | 위                           | —               | 취소, 위              |
 /// 3초 ~ 10초인 까닭: 판정이 끊겼다 오래 뒤에 이어지면 늦은 "건넜습니다"를 내지 않는다.
 /// 3초는 추정값이다. 연석 앞에서 멈추거나 느리게 걸으면 3초도 이를 수 있다.
+///
+/// T253(2026-12-27, 사용자 승인): **'건넘' 한 장 증거.** 평균 1등이 crossed가 못 돼
+/// "건넜습니다"가 빠진 횡단을 살린다(12/26 빠진 4번 중 2번, 3일 기록 거짓 0).
+///   | hold 중, 시작 1초 전부터 한 장 crossed >= [crossedRawMin]                | 결과    |
+///   | [crossedRawCount]장 이상, 첫 장과 hold 시작에서 모두 [crossedDelay] 지남 | crossed |
+///   | 그 밖                                                                    | 위 표대로 |
 class CrossingHold {
   /// T242: crossed를 붙잡는 시간.
   static const Duration crossedDelay = Duration(seconds: 3);
@@ -90,6 +96,35 @@ class CrossingHold {
 
   /// T235: 바로 직전 [apply]가 끝 장면 힌트로 시작한 기다림 끝에 crossed를 냈는가.
   bool get endedByCrossedHint => _endedByCrossedHint;
+
+  /// T253: '건넘' 증거로 세는 한 장 확률과 필요한 장 수.
+  static const double crossedRawMin = 0.5;
+  static const int crossedRawCount = 2;
+
+  /// T253: hold 시작 이만큼 전부터의 증거를 센다.
+  static const Duration crossedRawLead = Duration(seconds: 1);
+
+  final List<DateTime> _crossedRawAt = [];
+  bool _endedByCrossedRaw = false;
+
+  /// T253: 바로 직전 [apply]가 한 장 증거로 crossed를 냈는가.
+  bool get endedByCrossedRaw => _endedByCrossedRaw;
+
+  /// T253: 분류기가 돈 프레임마다 [apply]보다 먼저 이번 장의 crossed 확률을 넣는다.
+  void noteCrossedRaw(double probability, DateTime now) {
+    _crossedRawAt.removeWhere(
+        (t) => now.difference(t) > holdDuration + crossedRawLead);
+    if (probability >= crossedRawMin) _crossedRawAt.add(now);
+  }
+
+  bool _hasCrossedRaw(DateTime now) {
+    final since = _since;
+    if (since == null || now.difference(since) < crossedDelay) return false;
+    final from = since.subtract(crossedRawLead);
+    final seen = _crossedRawAt.where((t) => !t.isBefore(from));
+    return seen.length >= crossedRawCount &&
+        now.difference(seen.first) >= crossedDelay;
+  }
 
   /// T118: 인도+점자블록 비율 기준(추정값, 실기기 뒤 조정).
   static const double groundReleaseRatio = 0.5;
@@ -145,6 +180,20 @@ class CrossingHold {
 
   /// 직전 최종 상태 [current]와 이번 판정 [detected]로 실제로 쓸 상태를 낸다.
   String apply(String current, String detected, DateTime now) {
+    _endedByCrossedRaw = false;
+    final label = _apply(current, detected, now);
+    if (label != holdLabel || !_hasCrossedRaw(now)) return label;
+    _endedByCrossedRaw = true;
+    _since = null;
+    _crossedAt = null;
+    _crossedBestAt = null;
+    _crossedByHint = false;
+    _groundStreak = 0;
+    _trackOn(current, 'crossed', now);
+    return 'crossed';
+  }
+
+  String _apply(String current, String detected, DateTime now) {
     _releasedByGround = false;
     _releasedHoldStartedAt = null;
     _releasedOnDuration = null;

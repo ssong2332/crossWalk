@@ -129,7 +129,10 @@ class WalkStrings {
 /// T205: 목적지 검색 결과 수.
 const int kPlaceCount = 5;
 
-/// T205: 이보다 먼 검색 결과(m)는 목록 뒤로 보낸다(표시는 함).
+/// T254: 가까운 곳 검색 반경(km) — 티맵 허용 최댓값.
+const int kPlaceRadiusKm = 33;
+
+/// T205: 이보다 먼 검색 결과(m)는 목록에서 거리를 흐리게 보인다.
 const double kPlaceFarM = 20000;
 
 /// T205: 목적지 검색 결과 한 곳. [distM] = 현재 위치에서 직선 거리(m).
@@ -142,11 +145,31 @@ class Place {
   const Place(this.name, this.lat, this.lon, this.distM);
 }
 
-/// T205: [kPlaceFarM] 안은 티맵 순서 그대로 앞에, 넘는 것은 뒤에(서로는 티맵 순서).
-List<Place> orderPlaces(List<Place> ps) => [
-      ...ps.where((p) => p.distM <= kPlaceFarM),
-      ...ps.where((p) => p.distM > kPlaceFarM),
-    ];
+/// T254: 검색어의 낱말이 이름에 모두 들어 있는지(대소문자·띄어쓰기 무시).
+bool nameMatches(Place p, String keyword) {
+  final name = p.name.toLowerCase().replaceAll(' ', '');
+  return keyword.toLowerCase().trim().split(RegExp(r'\s+')).every(name.contains);
+}
+
+/// T254: 가까운 곳([near])부터 [kPlaceCount]곳. 이름이 맞는 곳을 먼저 — 티맵은 주소·업종이
+/// 맞는 곳도 준다. 이름 맞는 가까운 곳이 없으면 전국 결과([wide])에 두 자리 이상 남긴다.
+List<Place> orderPlaces(List<Place> near, List<Place> wide, String keyword) {
+  final close = [...near]..sort((a, b) => a.distM.compareTo(b.distM));
+  final named = close.where((p) => nameMatches(p, keyword));
+  if (named.isNotEmpty) {
+    return [...named, ...close.where((p) => !nameMatches(p, keyword))]
+        .take(kPlaceCount)
+        .toList();
+  }
+  final out = close.take(wide.isEmpty ? kPlaceCount : kPlaceCount - 2).toList();
+  for (final p in wide) {
+    if (out.length < kPlaceCount &&
+        !out.any((o) => o.name == p.name && o.distM == p.distM)) {
+      out.add(p);
+    }
+  }
+  return out..sort((a, b) => a.distM.compareTo(b.distM));
+}
 
 /// T205: 거리 말·글자 — 1km 미만은 10m 단위, 이상은 0.1km 단위.
 String placeDistance(double m, AppLanguage lang) {
@@ -217,10 +240,12 @@ class WalkInfoService {
   StreamSubscription<Position>? _sub;
   FeedbackService? _feedback;
   Position? _last;
+  DateTime? _lastAt;
   String? _area;
   DateTime? _areaCheckedAt;
-  List<CrosswalkInfo> _std = const [];
-  List<CrosswalkInfo> _signlamp = const [];
+  // null = 지금 지역 자료를 아직 못 받음(1분마다 다시 받는다).
+  List<CrosswalkInfo>? _std;
+  List<CrosswalkInfo>? _signlamp;
   NavGuide? _nav;
   ({double lat, double lon, String name})? _dest;
   final _offRoute = OffRouteDetector();
@@ -241,6 +266,28 @@ class WalkInfoService {
 
   /// T204: 카메라 화면 미니맵이 듣는다(RouteOverlay).
   final ValueNotifier<RouteView?> view = ValueNotifier(null);
+
+  /// T246: 나침반 표본을 하나씩 넘겨받을 곳(노면 길 표시). 없으면 null.
+  void Function(double heading)? onCompass;
+
+  /// T246: 경로 안내 중의 경로와 마지막 위치. 안내 중이 아니거나 위치가 없으면 null.
+  ({
+    RouteGeometry geo,
+    math.Point<double> me,
+    double acc,
+    double speed,
+    DateTime at
+  })? get routeFix {
+    final geo = _nav?.geo, pos = _last, at = _lastAt;
+    if (geo == null || pos == null || at == null) return null;
+    return (
+      geo: geo,
+      me: geo.frame.toXY(pos.latitude, pos.longitude),
+      acc: pos.accuracy,
+      speed: pos.speed,
+      at: at
+    );
+  }
 
   bool get running => _sub != null;
   NavGuide? get nav => _nav;
@@ -305,10 +352,11 @@ class WalkInfoService {
   void _onPosition(Position pos) {
     _last = pos;
     final now = DateTime.now();
+    _lastAt = now;
     final checked = _areaCheckedAt;
     if (checked == null || now.difference(checked).inSeconds >= 60) {
       _areaCheckedAt = now;
-      unawaited(_refreshArea(pos.latitude, pos.longitude));
+      unawaited(refreshArea(pos.latitude, pos.longitude));
     }
     _updateRoute(pos, now);
   }
@@ -324,14 +372,20 @@ class WalkInfoService {
     } else if (nav.arrived) {
       return;
     }
+    final heading = _pickHeading().heading;
+    final headingOff = heading != null &&
+        pos.speed >= 0.5 &&
+        angleDiff(nav.targetBearing(fix.s), heading).abs() > HeadingCheck.offDeg;
     if (!fb.onCrosswalk &&
         !_rerouting &&
-        _offRoute.update(fix.d, pos.accuracy, now)) {
-      _offRoute.reset();
+        _offRoute.update(fix.d, pos.accuracy, now, headingOff: headingOff)) {
       final dest = _dest;
+      // T254: 30초 제한에 걸리면 판정을 지우지 않는다 — 풀리는 다음 위치에서 바로 다시 찾게.
       if (dest != null && _limiter.tryAcquire(now)) {
+        _offRoute.reset();
         EventLog.instance.log('walk.offroute', {'n': _limiter.count});
         unawaited(fb.announceRoute(offRouteMessage(fb.language)));
+        unawaited(fb.vibrateUrgency(Urgency.route, 'nav'));
         unawaited(_reroute(dest));
       }
     }
@@ -425,7 +479,7 @@ class WalkInfoService {
     EventLog.instance.log('walk.heading', {'text': msg});
     unawaited(fb.announceRoute(msg));
     unawaited(fb.vibrateUrgency(
-        msg == headingOkMessage(fb.language) ? Urgency.info : Urgency.warn,
+        msg == headingOkMessage(fb.language) ? Urgency.info : Urgency.route,
         'nav'));
   }
 
@@ -506,16 +560,17 @@ class WalkInfoService {
       return null;
     }
     final hit = nearestWithin(
-            _std, pos.latitude, pos.longitude, kCrosswalkInfoRadiusM) ??
+            _std ?? const [], pos.latitude, pos.longitude, kCrosswalkInfoRadiusM) ??
         nearestWithin(
-            _signlamp, pos.latitude, pos.longitude, kCrosswalkInfoRadiusM);
+            _signlamp ?? const [], pos.latitude, pos.longitude, kCrosswalkInfoRadiusM);
     if (hit == null) return null;
     final msg = WalkStrings(lang).info(hit);
     EventLog.instance.log('walk.info', {'src': hit.src, 'text': msg});
     return msg;
   }
 
-  Future<void> _refreshArea(double lat, double lon) async {
+  @visibleForTesting
+  Future<void> refreshArea(double lat, double lon) async {
     try {
       final geo = await _getJson(
           Uri.https('apis.openapi.sk.com', '/tmap/geo/reversegeocoding', {
@@ -530,17 +585,45 @@ class WalkInfoService {
       final city = (a['city_do'] ?? '').toString();
       final gu = (a['gu_gun'] ?? '').toString();
       final area = '$city|$gu';
-      if (area == _area || gu.isEmpty) return;
-      _area = area;
-      EventLog.instance.log('walk.area', {'area': area});
-      _std = await _fetchStd(city, gu);
-      _signlamp =
-          city == '경기도' && kGgKey.isNotEmpty ? await _fetchSignlamp(gu) : const [];
+      if (gu.isEmpty) return;
+      if (area != _area) {
+        _area = area;
+        _std = null;
+        _signlamp = null;
+        EventLog.instance.log('walk.area', {'area': area});
+      }
+      if (_std != null && _signlamp != null) return;
+      // T249: 한쪽이 실패해도 다른 쪽은 받는다 — 11/24~12/24 기록에서 표준데이터가 매번
+      // HTTP 500이라 경기도 자료를 요청조차 못 했다.
+      // T254: 못 받은 쪽만 1분 뒤 다시 받는다 — 12/26에 표준데이터가 0건으로 성공하자
+      // HTTP 500이던 경기도 자료를 다시 받지 않았다.
+      final std = _std ?? await _tryFetch('std', () => _fetchStd(city, gu));
+      final signlamp = _signlamp ??
+          (city == '경기도' && kGgKey.isNotEmpty
+              ? await _tryFetch('signlamp', () => _fetchSignlamp(gu))
+              : const <CrosswalkInfo>[]);
+      if (area != _area) return; // 받는 사이 다른 지역으로 넘어갔다.
+      _std = std;
+      _signlamp = signlamp;
       EventLog.instance.log('walk.data',
-          {'area': area, 'std': _std.length, 'signlamp': _signlamp.length});
+          {'area': area, 'std': std?.length, 'signlamp': signlamp?.length});
     } catch (e) {
-      _area = null;
       EventLog.instance.log('walk.error', {'where': 'area', 'e': '${e.runtimeType}'});
+    }
+  }
+
+  /// 실패하면 기록하고 null. 상태 코드(`HTTP 500`)를 남기되, 주소(키)가 붙는 toString은
+  /// 쓰지 않는다.
+  Future<List<CrosswalkInfo>?> _tryFetch(
+      String where, Future<List<CrosswalkInfo>> Function() fetch) async {
+    try {
+      return await fetch();
+    } catch (e) {
+      EventLog.instance.log('walk.error', {
+        'where': where,
+        'e': e is HttpException ? e.message : '${e.runtimeType}',
+      });
+      return null;
     }
   }
 
@@ -596,37 +679,60 @@ class WalkInfoService {
   }
 
   /// T205: 목적지 검색 — 티맵 POI 최대 [kPlaceCount]곳을 현재 위치에서 거리와 함께
-  /// [orderPlaces] 순서로. 실패하면 이유(`not_running`/`no_position`/`no_place`/`network`).
+  /// [orderPlaces] 순서로. T254: [kPlaceRadiusKm] 안을 거리순으로 먼저 찾고, 이름 맞는 곳이
+  /// 없을 때만 전국을 정확도순으로 한 번 더 찾는다. 실패하면 이유(`not_running`/`no_position`/`no_place`/`network`).
   Future<({List<Place> places, String? why})> searchPlaces(String keyword) async {
     final pos = _last;
     if (!running) return (places: const <Place>[], why: 'not_running');
     if (pos == null) return (places: const <Place>[], why: 'no_position');
     try {
-      final poi = await _getJson(
-          Uri.https('apis.openapi.sk.com', '/tmap/pois', {
-            'version': '1',
-            'searchKeyword': keyword,
-            'count': '$kPlaceCount',
-            'resCoordType': 'WGS84GEO',
-            'reqCoordType': 'WGS84GEO',
-          }),
-          headers: {'appKey': kTmapKey});
-      final pois = poi['searchPoiInfo']?['pois']?['poi'] as List? ?? const [];
-      final out = <Place>[];
-      for (final p in pois) {
-        final m = p as Map;
-        final lat = _num(m['frontLat']), lon = _num(m['frontLon']);
-        if (lat == null || lon == null) continue;
-        out.add(Place('${m['name']}', lat, lon,
-            distanceM(pos.latitude, pos.longitude, lat, lon)));
+      var near = const <Place>[];
+      try {
+        near = await _fetchPois(pos, keyword, {
+          'count': '50',
+          'searchtypCd': 'R',
+          'radius': '$kPlaceRadiusKm',
+          'centerLon': '${pos.longitude}',
+          'centerLat': '${pos.latitude}',
+        });
+      } on HttpException catch (e) {
+        // 결과가 없을 때의 응답은 문서에 없다(204 추정) — 전국 검색으로 넘어간다.
+        EventLog.instance.log('walk.error', {'where': 'poi_near', 'e': e.message});
       }
+      final wide = near.any((p) => nameMatches(p, keyword))
+          ? const <Place>[]
+          : await _fetchPois(pos, keyword, {'count': '$kPlaceCount'});
+      final out = orderPlaces(near, wide, keyword);
       EventLog.instance.log('walk.search', {'n': out.length});
       if (out.isEmpty) return (places: const <Place>[], why: 'no_place');
-      return (places: orderPlaces(out), why: null);
+      return (places: out, why: null);
     } catch (e) {
       EventLog.instance.log('walk.error', {'where': 'poi', 'e': '${e.runtimeType}'});
       return (places: const <Place>[], why: 'network');
     }
+  }
+
+  Future<List<Place>> _fetchPois(
+      Position pos, String keyword, Map<String, String> query) async {
+    final poi = await _getJson(
+        Uri.https('apis.openapi.sk.com', '/tmap/pois', {
+          'version': '1',
+          'searchKeyword': keyword,
+          'resCoordType': 'WGS84GEO',
+          'reqCoordType': 'WGS84GEO',
+          ...query,
+        }),
+        headers: {'appKey': kTmapKey});
+    final pois = poi['searchPoiInfo']?['pois']?['poi'] as List? ?? const [];
+    final out = <Place>[];
+    for (final p in pois) {
+      final m = p as Map;
+      final lat = _num(m['frontLat']), lon = _num(m['frontLon']);
+      if (lat == null || lon == null) continue;
+      out.add(Place('${m['name']}', lat, lon,
+          distanceM(pos.latitude, pos.longitude, lat, lon)));
+    }
+    return out;
   }
 
   /// 고른 [place]까지 경로 안내를 시작한다. 성공하면 null, 실패하면 이유.
@@ -705,6 +811,7 @@ class WalkInfoService {
       if (g == null) return;
       final h = compassHeading(g, [e.x, e.y, e.z]);
       if (h == null) return;
+      onCompass?.call(h);
       _compass.add(h);
       if (_compass.length > 10) _compass.removeAt(0);
       // 방향 확인도 그리기와 같은 초당 5번까지.

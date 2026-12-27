@@ -217,6 +217,9 @@ class AppStrings {
   final String settingsSurfaceGuidanceNote;
   final String settingsCautionGuidanceLabel;
   final String settingsCautionGuidanceNote;
+  // T246: 카메라 노면 위 길 표시(실험, 기본 꺼짐).
+  final String settingsGroundPathLabel;
+  final String settingsGroundPathNote;
   // T125: 노면 횡단보도 확인(개발, 기본 꺼짐).
   final String settingsCrosswalkGateLabel;
   final String settingsCrosswalkGateNote;
@@ -327,6 +330,8 @@ class AppStrings {
   // rather than hidden — this app's primary users are blind, and being able
   // to say which build is installed is what makes support possible.
   final String settingsBuildLabel;
+  // T251: AI-Hub 이용 조건 — 이 자료로 배운 모델을 쓰면 출처를 밝힌다.
+  final String settingsDataCredit;
 
   const AppStrings._({
     required this.initializing,
@@ -416,6 +421,8 @@ class AppStrings {
     required this.settingsSurfaceGuidanceNote,
     required this.settingsCautionGuidanceLabel,
     required this.settingsCautionGuidanceNote,
+    required this.settingsGroundPathLabel,
+    required this.settingsGroundPathNote,
     required this.settingsCrosswalkGateLabel,
     required this.settingsCrosswalkGateNote,
     required this.settingsDevLogSectionHeader,
@@ -488,6 +495,7 @@ class AppStrings {
     required this.settingsVibrationWeakLabel,
     required this.settingsVibrationStrongLabel,
     required this.settingsBuildLabel,
+    required this.settingsDataCredit,
   });
 
   static const AppStrings _ko = AppStrings._(
@@ -525,31 +533,34 @@ class AppStrings {
     retryButton: '다시 시도',
     openSettingsButton: '설정 열기',
     confidenceLabel: '신뢰도',
-    leftDeviationMessageMild: '2시 방향으로 가세요',
-    leftDeviationMessageSevere: '즉시 3시 방향으로 가세요',
-    rightDeviationMessageMild: '10시 방향으로 가세요',
-    rightDeviationMessageSevere: '즉시 9시 방향으로 가세요',
-    recoveredMessage: '직진하세요',
-    leftEdgeMessage: '3시 방향으로 가세요. 가장자리입니다',
-    rightEdgeMessage: '9시 방향으로 가세요. 가장자리입니다',
-    leftEdgeRapidMessage: '3시! 가장자리',
-    rightEdgeRapidMessage: '9시! 가장자리',
-    leftSevereRapidMessage: '3시, 지금',
-    rightSevereRapidMessage: '9시, 지금',
-    leftEdgeTurnedMessage: '왼쪽 끝입니다',
-    rightEdgeTurnedMessage: '오른쪽 끝입니다',
-    surfaceRoadMessage: '차도입니다',
-    surfaceDotBlockMessage: '멈춤 블록입니다',
+    // T255(사용자 승인 2026-12-27): 'N시 쪽으로'는 몸을 돌리라는 말에만 쓴다. 위치는
+    // 'N시 방향', 다가오는 것은 'N시 접근'. 빨간불에 출발하라는 말로 들리는 '직진'은 쓰지
+    // 않는다. 가장자리의 빠른 상승 문장은 보통 문장과 달라야 한다(같으면 same_p0로 버려짐).
+    leftDeviationMessageMild: '2시 쪽으로',
+    leftDeviationMessageSevere: '즉시 3시 쪽으로',
+    rightDeviationMessageMild: '10시 쪽으로',
+    rightDeviationMessageSevere: '즉시 9시 쪽으로',
+    recoveredMessage: '방향 맞아요',
+    leftEdgeMessage: '3시 쪽으로, 가장자리',
+    rightEdgeMessage: '9시 쪽으로, 가장자리',
+    leftEdgeRapidMessage: '즉시 3시 쪽으로, 가장자리',
+    rightEdgeRapidMessage: '즉시 9시 쪽으로, 가장자리',
+    leftSevereRapidMessage: '즉시 3시 쪽으로',
+    rightSevereRapidMessage: '즉시 9시 쪽으로',
+    leftEdgeTurnedMessage: '위치는 왼쪽 끝',
+    rightEdgeTurnedMessage: '위치는 오른쪽 끝',
+    surfaceRoadMessage: '차도 주의',
+    surfaceDotBlockMessage: '멈춤 블록',
     surfaceLinearRightMessage: '점자블록 오른쪽',
     surfaceLinearLeftMessage: '점자블록 왼쪽',
-    surfaceLinearLostMessage: '점자블록을 벗어났습니다',
+    surfaceLinearLostMessage: '점자블록 벗어남',
     cautionManholeMessage: '발밑 주의',
-    cautionTreeMessage: '가로수',
+    cautionTreeMessage: '가로수 주의',
     // T134(사용자 승인 2026-10-25): 짧게 — 재생 약 2.1초 -> 약 1.4초(추정), 끼울 때
     // 뒤 이탈 경고 음성이 덜 늦도록. 종전 '횡단보도에 진입했습니다.'
     enteredCrosswalkMessage: '횡단보도 진입.',
     enteredDirectionPrefix: '진입.',
-    crossedCrosswalkMessage: '횡단보도를 건넜습니다.',
+    crossedCrosswalkMessage: '다 건넜어요.',
     approachAheadMessage: '앞에 횡단보도',
     voiceIndicatorLabel: '음성 안내',
     vibrationIndicatorLabel: '진동 알림',
@@ -578,7 +589,8 @@ class AppStrings {
     settingsVehicleAlertNote: '횡단보도를 인식한 뒤(벗어나고 10초까지) 다가오는 차·오토바이·'
         '자전거를 시계 방향으로 알려줍니다.',
     settingsObstacleAlertLabel: '장애물 진동 알림',
-    settingsObstacleAlertNote: '걷는 동안 가까운 사람을 진동으로 알려줍니다(음성 없음).',
+    settingsObstacleAlertNote: '걷는 동안 앞길의 가까운 사람과 볼라드·라바콘 같은 낮은 장애물을 '
+        '진동으로 알려줍니다(음성 없음). 놓칠 수 있습니다.',
     settingsExperimentalSectionHeader: '실험 기능',
     settingsSurfaceGuidanceLabel: '노면 안내 (실험)',
     settingsSurfaceGuidanceNote: '점자블록·차도를 음성으로 알려줍니다. '
@@ -586,6 +598,10 @@ class AppStrings {
     settingsCautionGuidanceLabel: '주의 구역 안내 (실험)',
     settingsCautionGuidanceNote: '맨홀·그레이팅("발밑 주의")과 가로수 구역("가로수")을 '
         '음성으로 알려줍니다. 횡단보도 안내 중에는 말하지 않습니다. 배터리를 더 씁니다.',
+    settingsGroundPathLabel: '바닥에 길 표시 (실험)',
+    settingsGroundPathNote: '목적지 안내 중에 가야 할 길을 카메라 화면의 바닥 위에 그립니다. '
+        '횡단보도 안내 중이거나 방향·위치·바닥 인식이 불안정하면 숨깁니다. '
+        '길이 틀릴 수 있습니다. 배터리를 더 씁니다.',
     settingsCrosswalkGateLabel: '노면 횡단보도 확인 (개발)',
     settingsCrosswalkGateNote: '노면 모델이 횡단보도를 거의 못 보면 "앞에 횡단보도"를 '
         '말하지 않습니다. 노면 안내나 주의 구역 안내가 켜져 있을 때만 동작합니다. '
@@ -634,9 +650,9 @@ class AppStrings {
     vibModuleStateConnected: '연결됨',
     vibModuleStateLost: '끊김 — 폰 진동 사용, 다시 찾는 중',
     vibModuleStateDenied: '블루투스 권한이 없습니다',
-    vibModuleConnectedMessage: '진동 모듈이 연결되었습니다',
-    vibModuleLostMessage: '진동 모듈 연결이 끊겼습니다. 폰 진동으로 바꿉니다',
-    vibModuleNotFoundMessage: '진동 모듈 연결 안 됨, 폰 진동으로 안내합니다',
+    vibModuleConnectedMessage: '진동 모듈 연결됨',
+    vibModuleLostMessage: '모듈 끊김, 폰 진동으로 전환',
+    vibModuleNotFoundMessage: '모듈 연결 실패, 폰 진동 사용',
     sharePickLogTitle: '보낼 기록 고르기',
     sharePickFramesTitle: '보낼 프레임 묶음 고르기',
     sharePickSend: '보내기',
@@ -685,6 +701,8 @@ class AppStrings {
     settingsVibrationWeakLabel: '약하게',
     settingsVibrationStrongLabel: '강하게',
     settingsBuildLabel: '빌드',
+    settingsDataCredit: '장애물 인식 학습 자료: AI-Hub "인도보행 영상" '
+        '(한국지능정보사회진흥원)',
   );
 
   static const AppStrings _en = AppStrings._(
@@ -781,8 +799,8 @@ class AppStrings {
         'leaving it), announces approaching cars, motorcycles and bicycles by '
         'clock direction.',
     settingsObstacleAlertLabel: 'Obstacle vibration alerts',
-    settingsObstacleAlertNote: 'While walking, vibrates for a nearby person '
-        '(no voice).',
+    settingsObstacleAlertNote: 'While walking, vibrates for a nearby person or low '
+        'obstacle (bollard, traffic cone) in your path (no voice). It can miss some.',
     settingsExperimentalSectionHeader: 'Experimental',
     settingsSurfaceGuidanceLabel: 'Surface guidance (experimental)',
     settingsSurfaceGuidanceNote: 'Announces guide blocks and roads. '
@@ -791,6 +809,10 @@ class AppStrings {
     settingsCautionGuidanceNote: 'Announces manholes and gratings ("Watch your step") and '
         'street tree zones ("Street tree"). Silent while crosswalk guidance is active. '
         'Uses more battery.',
+    settingsGroundPathLabel: 'Path on the ground (experimental)',
+    settingsGroundPathNote: 'While navigating, draws the path to follow on the ground in the '
+        'camera view. Hidden during crosswalk guidance or when heading, position or '
+        'ground recognition is unstable. The path can be wrong. Uses more battery.',
     settingsCrosswalkGateLabel: 'Surface crosswalk check (dev)',
     settingsCrosswalkGateNote: 'Skips "Crosswalk ahead" when the surface model barely '
         'sees a crosswalk. Works only while surface or caution guidance is on. '
@@ -902,6 +924,8 @@ class AppStrings {
     settingsVibrationWeakLabel: 'Weaker',
     settingsVibrationStrongLabel: 'Stronger',
     settingsBuildLabel: 'Build',
+    settingsDataCredit: 'Obstacle model training data: AI-Hub "Sidewalk walking '
+        'video" (National Information Society Agency, Korea)',
   );
 
   factory AppStrings.of(AppLanguage language) =>
