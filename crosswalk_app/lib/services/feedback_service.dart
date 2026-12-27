@@ -1332,6 +1332,20 @@ class FeedbackService {
       audioPolicy.markFinished(priority, start, end,
           current: current, countBudget: !userReq);
       onEnd?.call(result);
+      // T247: '건넜습니다'가 차도·차량 경고에 끊겼으면 버리지 않고 그 경고 뒤에 다시 말한다
+      // (12/24 18:08:19 0.05초 만에 끊겨 못 들음). 상한은 처음 요청부터 8초 그대로이고,
+      // 그사이 새 횡단이 시작되면 T187이 지운다.
+      if (!current &&
+          message.startsWith(phase.crossedCrosswalkMessage) &&
+          audioPolicy.activeRank == P0Rank.danger &&
+          audioPolicy.putPending(priority, message, firstAt)) {
+        EventLog.instance.log('say', {
+          'text': message,
+          'p': priority.index,
+          'act': SpeechAction.queue.name,
+          'why': 'cut_danger',
+        });
+      }
       // T131: 끼워 넣은 진입 안내가 끝나면(끊겼어도) 기다리게 한 P0를 내보낸다.
       // T132 ②: 바로 재생된 진입 안내도 같다.
       if (inserted) _releaseInsertHeld();
@@ -2330,7 +2344,7 @@ class FeedbackService {
     await vibrateUrgency(car ? Urgency.urgent : Urgency.warn, 'vehicle');
   }
 
-  /// T233(사용자 결정 2026-12-12): 가까운 사람(볼라드는 새 모델 뒤) — **진동만**(음성 없음), 경고(warn).
+  /// T233(사용자 결정 2026-12-12): 가까운 사람·낮은 장애물 — **진동만**(음성 없음), 경고(warn).
   /// 가장 낮은 순위: 이탈 방향 진동이 반복 중([directionTimer])이거나 다른 진동이 나가는
   /// 중([isVibrating])이면 끊지 않고 내지 않는다(false — 부른 쪽은 쿨다운을 걸지 않는다).
   bool obstacleAlert() {

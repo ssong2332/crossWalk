@@ -55,7 +55,9 @@ class SurfaceEstimator {
   }
 
   /// 한 프레임의 노면 특징(아래 절반 3칸의 클래스 비율). 준비 전이거나 실패하면 null.
-  SurfaceFeatures? estimate(CameraImage image, int rotationDegrees) {
+  /// T246: [onLogits]는 같은 결과의 원래 로짓 `[클래스][세로][가로]`를 받는다.
+  SurfaceFeatures? estimate(CameraImage image, int rotationDegrees,
+      {void Function(List logits)? onLogits}) {
     final session = _session;
     if (session == null) return null;
 
@@ -81,6 +83,7 @@ class SurfaceEstimator {
     if (value.isEmpty) return null;
     final logits = value.first as List;
     _lastFoot = FootSurface.fromLogits(logits);
+    onLogits?.call(logits);
     return SurfaceFeatures.fromLogits(logits);
   }
 

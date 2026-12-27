@@ -101,6 +101,18 @@ void main() {
       expect(d.people.single.score, closeTo(0.9025, 1e-9));
     });
 
+    test('T251 낮은 장애물 출력 [N,6]: 같은 디코드, 점수 = 있음·종류, NMS', () {
+      final rows = List.generate(3549, (_) => List<double>.filled(6, 0));
+      final i = 2704 + 10 * 26 + 10; // stride 16
+      setRow(rows, i, 0.5, 0.5, 2, 4, 0.9, 0, 0.9); // 0.81
+      setRow(rows, i + 1, -0.4, 0.5, 2, 4, 0.8, 0, 0.8); // 겹침 → 지움
+      setRow(rows, i + 5, 0.5, 0.5, 2, 4, 0.6, 0, 0.6); // 0.36 버림
+      final b = VehicleDetector.decodeObstacles(rows, 1.0, 416, 416).single;
+      expect(b.score, closeTo(0.81, 1e-9));
+      expect(b.x0, closeTo((10.5 * 16 - 16) / 416, 1e-9));
+      expect(b.y1, closeTo((10.5 * 16 + 32) / 416, 1e-9));
+    });
+
     test('NMS: 겹치는 car·truck은 점수 높은 하나, 떨어진 상자는 남김', () {
       final rows = emptyRows();
       final i = 2704 + 10 * 26 + 10; // stride 16
