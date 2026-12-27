@@ -65,6 +65,22 @@ void main() {
       expect(got.side, 'left');
     });
 
+    test('T248 내 그림자(위 끝이 낮고 화면 맨 아래에 닿는 사람)는 알리지 않음', () {
+      final a = ObstacleAlerter();
+      // 12/24 18:10:40 바닥 그림자(높이 0.421).
+      final shadow = box(obsPerson, 0.65, 0.5, 0.579, 0.9, 1.0);
+      expect(a.pick([shadow], t0), isNull);
+      // 그림자가 있어도 옆의 진짜 사람은 알린다.
+      expect(a.pick([shadow, box(obsPerson, 0.9, 0, 0.6, 0.2, 0.9)], t0)!.side,
+          'left');
+      // 맨 아래에 닿아도 위 끝이 높으면(서 있는 사람) 알린다.
+      expect(a.pick([box(obsPerson, 0.9, 0.4, 0.47, 0.6, 1.0)], t0), isNotNull);
+      // 키가 작아도 발이 화면 안에 보이면(어린이·앉은 사람) 알린다.
+      expect(a.pick([box(obsPerson, 0.9, 0.4, 0.6, 0.6, 0.96)], t0), isNotNull);
+      // 볼라드는 원래 낮고 맨 아래에 닿을 수 있다 — 그대로 알린다.
+      expect(a.pick([box(obsBollard, 0.9, 0.4, 0.6, 0.6, 1.0)], t0), isNotNull);
+    });
+
     test('여럿이면 가장 큰 것, 쪽은 가로 3등분', () {
       final a = ObstacleAlerter();
       final got = a.pick([

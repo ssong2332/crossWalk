@@ -124,6 +124,16 @@ class ObstacleAlerter {
 
   static bool isNear(ObstacleBox b) => b.h >= nearHeight && b.y1 >= nearBottom;
 
+  /// T248(12/24 밤 실기기): 가로등·해를 등지면 내 그림자가 사람으로 잡혀 진동했다. 내 그림자는
+  /// 발에서 이어져 늘 화면 맨 아래에 닿고, 바닥에 누워 위 끝이 낮다. 저장 사진의 가까운 상자에서
+  /// 그림자 29/54를 막고 사람 0/100을 놓침(0.45면 43/54·1/100). 어린이·앉은 사람 사진은 없다 —
+  /// 발이 화면 안에 보이는 거리(아래 끝 < 0.97)에서는 그대로 알린다. 벽 그림자·긴 그림자는 못 막는다.
+  static const shadowTop = 0.5;
+  static const shadowBottom = 0.97;
+
+  static bool isOwnShadow(ObstacleBox b) =>
+      b.cls == obsPerson && b.y0 >= shadowTop && b.y1 >= shadowBottom;
+
   static String sideOf(double cx) =>
       cx < 1 / 3 ? 'left' : (cx > 2 / 3 ? 'right' : 'front');
 
@@ -148,7 +158,7 @@ class ObstacleAlerter {
     ObstacleAlert? best;
     for (final b in boxes) {
       if (!alertClasses.contains(b.cls) || b.score < alertScore) continue;
-      if (!isNear(b)) continue;
+      if (!isNear(b) || isOwnShadow(b)) continue;
       final side = sideOf(b.cx);
       final last = _lastAlert['${b.cls}/$side'];
       if (last != null && now.difference(last) < cooldown) continue;
