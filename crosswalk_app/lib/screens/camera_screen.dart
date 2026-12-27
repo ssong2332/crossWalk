@@ -152,7 +152,7 @@ class _CameraScreenState extends State<CameraScreen>
   final VehicleMode _vehicleMode = VehicleMode();
   bool _vehicleAlertEnabled = true;
   int _vehicleFrameCount = 0;
-  // T233: 가까운 사람 진동. 설정 "장애물 진동 알림"(기본 켬). 상자는 차량 검출과 같이 쓴다.
+  // T233: 가까운 사람·낮은 장애물 진동. 설정 "장애물 진동 알림"(기본 켬). 상자는 차량 검출과 같이 쓴다.
   final ObstacleAlerter _obstacleAlerter = ObstacleAlerter();
   final ObstacleSummary _obstacleSummary = ObstacleSummary();
   bool _obstacleAlertEnabled = true;
@@ -339,7 +339,10 @@ class _CameraScreenState extends State<CameraScreen>
     _accelSub = accelerometerEventStream(
             samplingPeriod: SensorInterval.uiInterval)
         .listen(
-      (e) => _feedback.addAccelerometer(e.x, e.y, e.z, DateTime.now()),
+      (e) {
+        _feedback.addAccelerometer(e.x, e.y, e.z, DateTime.now());
+        _addGravity(e.x, e.y, e.z);
+      },
       onError: (Object e) {
         EventLog.instance.log('still', {'on': false, 'why': 'error'});
         _accelSub?.cancel();
@@ -347,6 +350,20 @@ class _CameraScreenState extends State<CameraScreen>
       },
       cancelOnError: true,
     );
+  }
+
+  /// T252: 걸음 흔들림을 걸러 낸 하늘 방향(약 0.6초 평균). 센서가 없으면 null.
+  PhoneUp? _phoneUp;
+  void _addGravity(double x, double y, double z) {
+    final m = math.sqrt(x * x + y * y + z * z);
+    if (m < 7 || m > 12.5) return; // 발 디딤·흔들림
+    final p = _phoneUp ?? (x: x / m, y: y / m, z: z / m);
+    const k = 0.1;
+    final nx = p.x + (x / m - p.x) * k;
+    final ny = p.y + (y / m - p.y) * k;
+    final nz = p.z + (z / m - p.z) * k;
+    final n = math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (n > 0) _phoneUp = (x: nx / n, y: ny / n, z: nz / n);
   }
 
   Future<void> _initCamera() async {
@@ -937,16 +954,30 @@ class _CameraScreenState extends State<CameraScreen>
     if (mounted) setState(() => _obstacleAlertEnabled = enabled);
   }
 
-  /// T233: 가까운 사람이면 진동(걷는 내내, 횡단보도 상태와 무관).
+  /// T233: 가까운 사람·낮은 장애물이면 진동(걷는 내내, 횡단보도 상태와 무관).
   /// 상자는 [_updateVehicle]의 검출 결과를 같이 쓴다(모델을 따로 돌리지 않음).
   void _handleObstacles(VehicleDetection d, DateTime now,
       {required bool quiet}) {
-    final boxes = obstacleBoxesOf(d.boxes, d.people);
+    final boxes = obstacleBoxesOf(d.boxes, d.people, d.obstacles);
     _obstacleBoxes.value = boxes;
     final summary = _obstacleSummary.add(d.totalMs, d.infMs, d.preMs, now);
     if (summary != null) EventLog.instance.log('obs.inf', summary);
     if (quiet) return;
-    final alert = _obstacleAlerter.pick(boxes, now, still: _isStillNow);
+    // T252: 0.6배·가로 장착은 화각·방향이 달라 앞길 판정을 하지 않는다.
+    final up = _ultraWideEnabled || _mount != CameraMount.portrait
+        ? null
+        : _phoneUp;
+    final alert =
+        _obstacleAlerter.pick(boxes, now, still: _isStillNow, up: up);
+    final passed = _obstacleAlerter.passed;
+    if (passed != null) {
+      EventLog.instance.log('obs.pass', {
+        'kind': obstacleClassNames[passed.alert.cls],
+        'side': passed.alert.side,
+        'h': double.parse(passed.alert.h.toStringAsFixed(3)),
+        'off': double.parse(passed.offM.toStringAsFixed(2)),
+      });
+    }
     if (alert == null || !_feedback.obstacleAlert()) return;
     _obstacleAlerter.commit(alert, now);
     EventLog.instance.log('obs.alert', {
