@@ -78,7 +78,55 @@ import 'direction_resolver.dart';
 ///   | hold 중, 시작 1초 전부터 한 장 crossed >= [crossedRawMin]                | 결과    |
 ///   | [crossedRawCount]장 이상, 첫 장과 hold 시작에서 모두 [crossedDelay] 지남 | crossed |
 ///   | 그 밖                                                                    | 위 표대로 |
+///
+/// T262(2026-12-28, 사용자 승인): **발밑이 인도로 [footStable] 이어진 뒤에 건넘을 낸다.**
+/// 3초 고정이라 천천히 걸으면(게임 0.6m/s) 연석 0.7~0.9m 앞 차도에서, 12/27 19:05:08에는
+/// 차도 가장자리에서 "다 건넜어요"가 나왔다. 위의 세 길(crossed·한 장 증거·오래 건넌 뒤 발밑
+/// 해제) 모두에 건다.
+///   | 건넘을 내려는 순간                                | 결과           |
+///   | 노면 판정이 없거나 [footStale]보다 오래됨          | 종전대로 낸다  |
+///   | 발밑 인도+블록 >= [groundReleaseRatio]가 이어짐    | 낸다           |
+///   | 그 밖                                              | hold           |
+///   | hold 시작 [holdDuration]이 지남                    | 기다림 끝, 낸다 |
+/// 기록 재적용: `train/sim_match/scripts/crossed_wait.py`(실제 11번 차도 1 → 0, 중앙 1.0초 늦음).
 class CrossingHold {
+  /// T262: 발밑 인도가 이어져야 하는 시간. 노면 판정이 이보다 오래되면 보지 않는다.
+  static const Duration footStable = Duration(milliseconds: 2500);
+  static const Duration footStale = Duration(seconds: 2);
+
+  DateTime? _footAt, _footSince, _footWaitFrom;
+  Duration? _footWaited;
+
+  /// T262: 바로 직전 [apply]가 발밑을 기다린 끝에 hold를 풀었으면 기다린 시간.
+  Duration? get footWaited => _footWaited;
+
+  /// T262: 노면 판정마다 발밑(맨 아래 1/6 줄)의 인도+블록 비율을 넣는다.
+  void noteFoot(double ground, DateTime now) {
+    final last = _footAt;
+    if (last != null && now.difference(last) > footStale) _footSince = null;
+    _footAt = now;
+    _footSince = ground >= groundReleaseRatio ? _footSince ?? now : null;
+  }
+
+  bool _waitFoot(DateTime now) {
+    final since = _since, last = _footAt, ground = _footSince;
+    if (since == null ||
+        now.difference(since) >= holdDuration ||
+        last == null ||
+        now.difference(last) > footStale ||
+        (ground != null && now.difference(ground) >= footStable)) {
+      return false;
+    }
+    _footWaitFrom ??= now;
+    return true;
+  }
+
+  /// 발밑을 기다리다 [holdDuration]을 막 넘겼는가(판정이 오래 끊긴 것은 아님).
+  bool _footTimedOut(DateTime? since, DateTime now) =>
+      _footWaitFrom != null &&
+      since != null &&
+      now.difference(since) < holdDuration + footStale;
+
   /// T242: crossed를 붙잡는 시간.
   static const Duration crossedDelay = Duration(seconds: 3);
 
@@ -181,8 +229,21 @@ class CrossingHold {
   /// 직전 최종 상태 [current]와 이번 판정 [detected]로 실제로 쓸 상태를 낸다.
   String apply(String current, String detected, DateTime now) {
     _endedByCrossedRaw = false;
-    final label = _apply(current, detected, now);
-    if (label != holdLabel || !_hasCrossedRaw(now)) return label;
+    _footWaited = null;
+    final since = _since;
+    final raw = _hasCrossedRaw(now);
+    final label = _apply(current, detected, now, raw);
+    // 새로 시작한 hold에는 아직 3초가 안 지나 raw가 없다.
+    final timedOut = (label == 'none' || label == 'approach') &&
+        !_releasedByGround &&
+        _footTimedOut(since, now);
+    final end = raw && (label == holdLabel ? !_waitFoot(now) : timedOut);
+    final from = _footWaitFrom;
+    if (from != null && (end || label != holdLabel)) {
+      _footWaited = now.difference(from);
+      _footWaitFrom = null;
+    }
+    if (!end) return label;
     _endedByCrossedRaw = true;
     _since = null;
     _crossedAt = null;
@@ -193,7 +254,7 @@ class CrossingHold {
     return 'crossed';
   }
 
-  String _apply(String current, String detected, DateTime now) {
+  String _apply(String current, String detected, DateTime now, bool raw) {
     _releasedByGround = false;
     _releasedHoldStartedAt = null;
     _releasedOnDuration = null;
@@ -223,15 +284,22 @@ class CrossingHold {
         _since ??= now;
         return holdLabel;
       }
+      if (_waitFoot(now)) return holdLabel;
       _crossedAt = null;
-      if (waited < holdDuration) {
+      if (waited < holdDuration || _footTimedOut(_since, now)) {
         detected = 'crossed';
         _endedByCrossedHint = _crossedByHint;
       }
       _crossedByHint = false;
     } else if (gap && wasOn) {
       _since ??= now;
-      if (_groundStreak >= groundReleaseFrames) {
+      final onSince = _onSince;
+      // 한 장 증거가 있으면 말없이 풀지 않는다 — [apply]가 발밑을 보고 건넘을 낸다.
+      if (_groundStreak >= groundReleaseFrames &&
+          !raw &&
+          (onSince == null ||
+              now.difference(onSince) < groundReleaseCrossedMinOn ||
+              !_waitFoot(now))) {
         _releasedByGround = true;
         _releasedHoldStartedAt = _since;
         if (_onSince != null) _releasedOnDuration = now.difference(_onSince!);

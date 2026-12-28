@@ -909,6 +909,14 @@ class _CameraScreenState extends State<CameraScreen>
       final label = undo
           ? _crossingHold.apply('approach', 'approach', DateTime.now())
           : _crossingHold.apply(_guidanceLabel, resolved, DateTime.now());
+      final footWaited = _crossingHold.footWaited;
+      if (footWaited != null) {
+        EventLog.instance.log('hold.end', {
+          'why': 'foot_wait',
+          'to': label,
+          'wait_ms': footWaited.inMilliseconds,
+        });
+      }
       if (_crossingHold.endedByCrossedHint) {
         EventLog.instance.log('hold.end', {'why': 'crossed_hint', 'from': resolved});
       }
@@ -1639,7 +1647,10 @@ class _CameraScreenState extends State<CameraScreen>
     _crosswalkGate.note(f.crosswalkAll, DateTime.now());
     // T138: 발밑(맨 아래 1/6 줄) 비율 — 연석 위 오판 확인(CurbFrontGate 표).
     final foot = _surfaceEstimator.lastFoot;
-    if (foot != null) _curbFrontGate.note(foot, DateTime.now());
+    if (foot != null) {
+      _curbFrontGate.note(foot, DateTime.now());
+      _crossingHold.noteFoot(foot.ground, DateTime.now()); // T262
+    }
     // T118: hold 중이면 발밑(앞 구역)이 인도·점자블록인지 센다(CrossingHold 표).
     _crossingHold.noteGround(f.front.sidewalk + f.front.linear + f.front.dot);
     // T106: 세 칸의 비율 — 순서 [인도, 차도, 선형, 점형] (docs/EventLog.md).

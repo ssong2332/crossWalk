@@ -201,6 +201,85 @@ void main() {
   });
 
   // T118(A2): 발밑이 인도면 일찍 해제.
+  group('발밑이 인도로 2.5초 이어진 뒤 건넘 (T262)', () {
+    DateTime ms(int v) => t0.add(Duration(milliseconds: v));
+
+    /// 0.5초마다 노면([foot])과 분류([label])를 넣어, hold가 풀린 (초, 상태)를 돌려준다.
+    (double, String)? run(CrossingHold h,
+        {required String Function(double s) label,
+        required double? Function(double s) foot,
+        double raw = 0,
+        double until = 14}) {
+      var cur = 'front';
+      for (var i = 0; i / 2 <= until; i++) {
+        final s = i / 2, t = ms(i * 500);
+        final f = foot(s);
+        if (f != null) {
+          h.noteFoot(f, t);
+          h.noteGround(f);
+        }
+        h.noteCrossedRaw(s < 1.5 ? raw : 0, t);
+        final next = h.apply(cur, label(s), t);
+        if (cur == hold && next != hold) return (s, next);
+        cur = next;
+      }
+      return null;
+    }
+
+    String crossed(double s) => s < 1 ? 'crossed' : 'none';
+
+    test('노면 판정이 없거나 이미 2.5초 이어졌으면 종전대로 3초', () {
+      expect(run(CrossingHold(), label: crossed, foot: (_) => null), (3.0, 'crossed'));
+      expect(run(CrossingHold(), label: crossed, foot: (_) => 1), (3.0, 'crossed'));
+      // 노면 판정이 2초 넘게 끊기면 기다리지 않는다.
+      expect(run(CrossingHold(), label: crossed, foot: (s) => s < 1 ? 0 : null),
+          (3.0, 'crossed'));
+    });
+
+    test('천천히: 발밑 인도가 2초에 시작하면 4.5초에', () {
+      final h = CrossingHold();
+      expect(run(h, label: crossed, foot: (s) => s < 2 ? 0 : 1), (4.5, 'crossed'));
+      expect(h.footWaited, const Duration(milliseconds: 1500));
+    });
+
+    test('중간에 끊기면 다시 세고, 계속 차도면 10초에 낸다', () {
+      expect(run(CrossingHold(), label: crossed, foot: (s) => s == 3 ? 0 : 1),
+          (6.0, 'crossed'));
+      expect(run(CrossingHold(), label: crossed, foot: (_) => 0), (10.0, 'crossed'));
+    });
+
+    test('한 장 증거로 끝낼 때도 기다리고, 10초에 낸다', () {
+      final h = CrossingHold();
+      expect(run(h, label: (_) => 'none', raw: .9, foot: (s) => s < 4 ? 0 : .5),
+          (6.5, 'crossed'));
+      expect(h.endedByCrossedRaw, isTrue);
+      expect(run(CrossingHold(), label: (_) => 'none', raw: .9, foot: (_) => 0),
+          (10.0, 'crossed'));
+    });
+
+    test('기다리는 동안 위가 보이면 취소하고, 다음 hold에 남지 않는다', () {
+      final h = CrossingHold();
+      h.noteFoot(0, at(0));
+      h.apply('front', 'crossed', at(0));
+      h.noteFoot(0, at(4));
+      expect(h.apply(hold, 'none', at(4)), hold);
+      expect(h.apply(hold, 'front', at(5)), 'front');
+      h.noteFoot(0, at(6));
+      expect(h.apply('front', 'none', at(6)), hold);
+      expect(h.apply(hold, 'none', at(16)), 'none');
+    });
+
+    test('오래 건넌 뒤 발밑 해제도 기다리고, 6초 안 된 것은 종전대로 바로 푼다', () {
+      for (final (on, end) in [(8, 2.5), (2, 1.0)]) {
+        final h = CrossingHold();
+        h.apply('approach', 'front', at(-on));
+        final r = run(h, label: (_) => 'none', foot: (_) => 1);
+        expect(r, (end, 'none'), reason: '위 $on초');
+        expect(h.releasedByGround, isTrue);
+      }
+    });
+  });
+
   group('발밑이 인도면 일찍 해제 (T118)', () {
     test('기준은 인도+점자블록 50%, 2회 연속', () {
       expect(CrossingHold.groundReleaseRatio, 0.5);
