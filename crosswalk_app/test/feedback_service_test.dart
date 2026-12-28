@@ -646,9 +646,14 @@ void main() {
       final says = EventLog.instance.earlyLines
           .map((l) => jsonDecode(l) as Map<String, dynamic>)
           .where((m) => m['ev'] == 'say')
-          .map((m) => m['text'])
+          .map((m) => (m['text'], m['act']))
           .toList();
-      expect(says, [ko.approachAheadMessage, ko.enteredCrosswalkMessage]);
+      // T259: 진입은 앞말이 끝나면(가짜 TTS는 곧바로 끝남) 대기에서 바로 나온다.
+      expect(says, [
+        (ko.approachAheadMessage, 'speakNow'),
+        (ko.enteredCrosswalkMessage, 'queue'),
+        (ko.enteredCrosswalkMessage, 'speakNow'),
+      ]);
       await _disposeIn(tester, s);
     });
   });
@@ -4082,6 +4087,31 @@ void main() {
       expect(logged('say.defer').single, containsPair('text', leftMild));
       await tester.pump(const Duration(seconds: 5));
       expect(fake.played, [ko.enteredCrosswalkMessage, leftMild]);
+      await _disposeIn(tester, s);
+    });
+
+    // T259: 12/28 시뮬 10:09:37 "앞에 횡단보도" 뒤에서 기다리던 진입 안내가 버려졌다.
+    testWidgets('T259: "앞에 횡단보도"가 끝나면 대기하던 진입 안내가 간격 없이 바로 나온다',
+        (tester) async {
+      EventLog.instance.clearForTest();
+      final fake = install();
+      final s = FeedbackService();
+      await s.alert('approach', 0.9); // "앞에 횡단보도" 재생
+      await tester.pump(const Duration(milliseconds: 300));
+      await s.alert('front', 0.9); // 진입 — 끊지 않고 기다린다
+      expect(fake.speaking, ko.approachAheadMessage);
+      expect(s.audioPolicy.pendingMessage, ko.enteredCrosswalkMessage);
+      await tester.pump(const Duration(milliseconds: 950)); // 앞말 끝 1100 + stop 100
+      expect(fake.speaking, ko.enteredCrosswalkMessage,
+          reason: '1.5초 간격을 기다리지 않는다');
+      expect(
+          logged('say')
+              .where((m) => m['text'] == ko.enteredCrosswalkMessage)
+              .map((m) => m['why']),
+          ['wait_p1', 'after_p0']);
+      await tester.pump(const Duration(seconds: 5));
+      expect(fake.played, [ko.approachAheadMessage, ko.enteredCrosswalkMessage]);
+      expect(logged('say.ttl'), isEmpty);
       await _disposeIn(tester, s);
     });
 
