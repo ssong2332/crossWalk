@@ -58,8 +58,9 @@ void main() {
       }
     });
 
-    test('흔들림 값이 없으면 지금 규칙대로 시작', () {
-      expect(gate('front', score: .5, motion: null), 'front');
+    test('흔들림 값이 없으면 점수만 본다', () {
+      expect(gate('front', score: .95, motion: null), 'front');
+      expect(gate('front', score: .94, motion: null), 'approach');
     });
 
     test('센서 표본이 1초보다 오래되면 흔들림 값이 없다', () {
@@ -86,7 +87,9 @@ void main() {
     expect(log(1000, .99, .4)!['why'], 'motion');
     expect(log(2000, .9, 2)!['why'], 'score');
     expect(log(2250, .99, 2)!['act'], 'start');
-    expect(log(2500, .5, null)!['mot'], isNull);
+    expect(log(2500, .5, null), {
+      'act': 'wait', 'why': 'score', 'score': .5, 'mot': null, 'from': 'front' //
+    });
   });
 
   group("CrossingHold '건넘' 한 장 증거", () {

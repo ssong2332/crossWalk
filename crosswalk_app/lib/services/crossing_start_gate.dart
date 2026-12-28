@@ -9,9 +9,11 @@
 ///   | # | 조건                                              | 결과     |
 ///   | 1 | 분류 라벨이 위가 아님                             | 그대로   |
 ///   | 2 | 직전 최종 상태가 위·hold(이미 건너는 중)          | 그대로   |
-///   | 3 | 흔들림 값이 없음(센서 없음·멈춤)                  | 그대로   |
+///   | 3 | 흔들림 값이 없음(센서 없음·멈춤)                  | 점수만 봄(>= [minScore]면 그대로) |
 ///   | 4 | 위 점수 >= [minScore] 그리고 흔들림 >= [minMotion] | 그대로   |
 ///   | 5 | 그 밖                                             | approach |
+/// 3행은 2026-12-28에 "점수도 안 봄"에서 바꿈: 게임에서 센서가 끊긴 순간 점수 0.53~0.64로
+/// 거짓 "진입"이 났다(실제 폰 12/27 기록 42번에는 값이 없던 적이 없음).
 /// 2행 때문에 시작한 뒤에는 멈춰도 방향 안내가 이어진다(시작 문턱일 뿐이다).
 /// 기준값은 12/14·12/24·12/26 기록 재생으로 정했다(횡단 35번, 거짓 진입 9 → 1번).
 library;
@@ -52,7 +54,7 @@ class CrossingStartGate {
       'mot': motion == null ? null : double.parse(motion.toStringAsFixed(3)),
       'from': label,
     };
-    if (motion == null || why.isEmpty) {
+    if (why.isEmpty) {
       _blockLogAt = null;
       return (label: label, log: {'act': 'start', ...values});
     }
