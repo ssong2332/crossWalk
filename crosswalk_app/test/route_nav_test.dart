@@ -302,11 +302,12 @@ void main() {
       expect(n.message(37, ko, heading: 90, atKerb: true), '건너는 방향은 9시');
       n.finishAt(n.asking!);
       expect(n.message(38, ko, heading: 90, atKerb: true), isNull);
-      // 카메라가 못 봐도 위치가 닿으면 말한다.
+      // T263: 위치만 닿으면 방향을 말하지 않는다.
       final gps = nav();
       expect(gps.message(37, ko, heading: 90), '경로상 횡단보도 근처');
       expect(gps.message(39, ko, heading: 90), isNull);
-      expect(gps.message(40, ko, heading: 90), '건너는 방향은 9시');
+      expect(gps.message(40, ko, heading: 90), isNull);
+      expect(gps.message(42, ko, heading: 90, atKerb: true), '건너는 방향은 9시');
       // 방향을 말하지 못한 채 다 건넜으면 그 횡단보도를 다시 말하지 않는다.
       final c = nav();
       expect(c.message(30, ko), '10미터 앞 횡단보도');

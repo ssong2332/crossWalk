@@ -206,6 +206,10 @@ double? compassHeading(List<double> g, List<double> m) {
 /// 나침반을 믿는 퍼짐 상한(도). 넘으면(흔들림·자기 교란) GPS 방향으로.
 const double kCompassMaxSpreadDeg = 25;
 
+/// T263: 연석에서 건너는 방향을 말할 때의 퍼짐 상한(도, 추정값). 12/27 실제 폰은 서 있을 때
+/// 13번 중 8번이 15 이하, 5번이 10 이하였다. 넘으면 내려갈 때까지 기다린다.
+const double kKerbMaxSpreadDeg = 15;
+
 /// T230: 상대 각도(도, 오른쪽 +)를 시계 방향 1~12시로(0도 = 12시).
 int clockOf(double rel) {
   final h = (normDeg(rel) / 30).round() % 12;
@@ -381,8 +385,9 @@ class NavGuide {
         _pre.add(i);
         if (isCrosswalkType(g.turnType)) {
           final first = _near.add(i);
-          // 카메라가 못 봐도 위치가 횡단보도에 닿았으면(0m) 방향을 말한다.
-          if (!atKerb && ahead > 0) {
+          // 위치만으로는 말하지 않는다: 안내점이 연석보다 2m쯤 앞이라, 걷거나 도는 중에
+          // 말해 틀렸다(게임 12/28 rc2 5번 중 4번, 최대 59도).
+          if (!atKerb) {
             if (!first) return null;
             lastPre = i;
             return _preText(g, ahead, lang);

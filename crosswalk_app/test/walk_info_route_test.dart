@@ -377,8 +377,22 @@ void main() {
     expect(turns(), ['10미터 앞 횡단보도']);
     unawaited(fb.alert('approach', 0.9)); // 새 위치 없음
     await pumpEventQueue();
-    // 시험에는 나침반이 없어 시계 방향 대신 종전 문장이다.
-    expect(turns(), ['10미터 앞 횡단보도', '왼쪽에 횡단보도']);
+    expect(turns(), hasLength(1), reason: '나침반이 없으면 방향을 말하지 않는다');
+    // 몸을 돌리는 중(퍼짐 큼)에는 말하지 않고, 멈추면 그 방향으로 말한다. 길은 북쪽.
+    for (var i = 0; i < 10; i++) {
+      w.onHeading(i * 9.0);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    w.onHeading(90);
+    await pumpEventQueue();
+    expect(turns(), hasLength(1));
+    for (var i = 0; i < 10; i++) {
+      w.onHeading(90);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    w.onHeading(90);
+    await pumpEventQueue();
+    expect(turns(), ['10미터 앞 횡단보도', '건너는 방향은 9시']);
     await w.stop();
     await positions.close();
     await fb.dispose();

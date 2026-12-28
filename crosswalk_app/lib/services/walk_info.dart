@@ -406,7 +406,7 @@ class WalkInfoService {
         heading: h.src == 'compass' ? h.heading : null,
         afterCrossing: afterCrossing,
         crossed: afterCrossing && fb.justCrossed,
-        atKerb: fb.atKerb);
+        atKerb: fb.atKerb && _kerbReady);
     if (msg == null) return false;
     // 기록에는 위치를 남기지 않는다(docs/EventLog.md).
     EventLog.instance.log('walk.turn', {
@@ -440,8 +440,10 @@ class WalkInfoService {
       DateTime askedAt) {
     final pos = _last;
     if (!identical(nav, _nav) || pos == null) return null;
-    if (fb.onCrosswalk) {
-      nav.finishAt(i, again: true); // 다 건너면 [_onLeftCrosswalk]가 다시 정한다.
+    if (fb.onCrosswalk ||
+        isCrosswalkType(nav.geo.guides[i].turnType) && !_kerbReady) {
+      // 다 건너면 [_onLeftCrosswalk], 몸을 다 돌리면 [onHeading]이 다시 정한다.
+      nav.finishAt(i, again: true);
       return null;
     }
     final now = DateTime.now();
@@ -495,6 +497,12 @@ class WalkInfoService {
       _publish();
     }
   }
+
+  /// T263: 건너는 방향을 말해도 될 만큼 몸 방향이 자리 잡았는가. 티맵의 "왼쪽"은 이미 돌아선
+  /// 사람에게 틀린 말이라, 나침반이 흔들리면 말하지 않고 [onHeading]에서 다시 본다.
+  bool get _kerbReady =>
+      _compass.length >= 10 &&
+      (circularStats(_compass)?.spread ?? double.infinity) <= kKerbMaxSpreadDeg;
 
   /// T230: 나침반이 안정적이면 나침반, 아니면 GPS 진행 방향.
   ({double? heading, String src}) _pickHeading() {
@@ -875,18 +883,29 @@ class WalkInfoService {
       if (g == null) return;
       final h = compassHeading(g, [e.x, e.y, e.z]);
       if (h == null) return;
-      onCompass?.call(h);
-      _compass.add(h);
-      if (_compass.length > 10) _compass.removeAt(0);
-      // 방향 확인도 그리기와 같은 초당 5번까지.
-      if (!_publish(force: false)) return;
-      final nav = _nav;
-      final pos = _last;
-      if (nav != null && pos != null) {
-        final s = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude)).s;
-        _checkHeading(nav, s, DateTime.now(), walking: pos.speed >= 0.5);
-      }
+      onHeading(h);
     }, onError: (Object _) {});
+  }
+
+  /// 나침반 표본 하나.
+  @visibleForTesting
+  void onHeading(double h) {
+    onCompass?.call(h);
+    _compass.add(h);
+    if (_compass.length > 10) _compass.removeAt(0);
+    // 방향 확인도 그리기와 같은 초당 5번까지.
+    if (!_publish(force: false)) return;
+    final nav = _nav;
+    final pos = _last;
+    final fb = _feedback;
+    if (nav == null || pos == null) return;
+    final now = DateTime.now();
+    final s = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude)).s;
+    // T263: 연석에 서서 몸을 다 돌린 순간.
+    if (fb != null && fb.atKerb && _kerbReady && _announceGuide(nav, fb, s, now)) {
+      return;
+    }
+    _checkHeading(nav, s, now, walking: pos.speed >= 0.5);
   }
 
   void _stopCompass() {
