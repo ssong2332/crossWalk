@@ -1373,9 +1373,11 @@ class FeedbackService {
         // T131: P0가 끝났는데 진입 안내가 대기 중이면 최소 간격 없이 바로 끼워 넣는다.
         // T235: 대기 중인 '건넜습니다'도 같다 — 12/14 17:07:36 crossed가 차량 안내 뒤에서
         // 최소 간격을 기다리다 다음 차량 안내에 밀려 7.8초 늦었다.
+        // T259: 진입 안내는 앞말이 P1이어도 바로 낸다 — 12/28 시뮬 "앞에 횡단보도"(3.1초)
+        // 뒤에서 최소 간격 1.5초를 기다리다 상한 3초를 넘겨 버려졌다.
         final pending = audioPolicy.pendingMessage;
-        if (priority == FeedbackPriority.p0 &&
-            (pending == phase.enteredCrosswalkMessage ||
+        if (pending == phase.enteredCrosswalkMessage ||
+            (priority == FeedbackPriority.p0 &&
                 pending == phase.crossedCrosswalkMessage)) {
           _drainTimer?.cancel();
           _drainPending(afterP0: true);
