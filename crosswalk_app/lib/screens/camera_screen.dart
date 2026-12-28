@@ -839,11 +839,20 @@ class _CameraScreenState extends State<CameraScreen>
       // T253: 걷는 중이고 위 점수가 확실할 때만 건너기 시작 — 아니면 approach로
       // 낮춘다(CrossingStartGate 표). 이미 건너는 중이면 건드리지 않는다.
       final avg = _classifier.lastAvgProbs!; // 2~4 = front·left·right
+      final startNow = DateTime.now();
+      final startMotion = _feedback.motionAt(startNow);
       final start = _crossingStartGate.apply(curb.label,
           current: _guidanceLabel,
           score: avg[2] + avg[3] + avg[4],
-          motion: _feedback.motionAt(DateTime.now()),
-          now: DateTime.now());
+          motion: startMotion,
+          now: startNow);
+      // T260: 시작했는데 가만히 서 있으면 아직 안 건넌 것 — approach로 되돌린다.
+      final undo = _crossingStartGate.shouldUndo(
+          current: _guidanceLabel, motion: startMotion, now: startNow);
+      if (undo) {
+        EventLog.instance.log('start.gate',
+            {'act': 'undo', 'mot': startMotion, 'from': _guidanceLabel});
+      }
       if (start.log != null) EventLog.instance.log('start.gate', start.log!);
       // T125: 노면 횡단보도 확인(개발, 기본 꺼짐) — approach인데 최근 노면 판정에
       // 횡단보도가 거의 없으면 none으로 낮춘다(CrosswalkSurfaceGate 표). 위(front·
@@ -896,8 +905,10 @@ class _CameraScreenState extends State<CameraScreen>
       // "횡단 중"으로 붙잡는다(CrossingHold 표). 그동안 방향 안내는 멈추고
       // alert도 부르지 않는다 — 각도·위치 갱신은 `_guidanceLabel`이 위가
       // 아니라서 스스로 멈춘다.
-      final label =
-          _crossingHold.apply(_guidanceLabel, resolved, DateTime.now());
+      // T260: 되돌릴 때는 직전 상태도 approach로 넘겨 hold로 붙잡지 않는다.
+      final label = undo
+          ? _crossingHold.apply('approach', 'approach', DateTime.now())
+          : _crossingHold.apply(_guidanceLabel, resolved, DateTime.now());
       if (_crossingHold.endedByCrossedHint) {
         EventLog.instance.log('hold.end', {'why': 'crossed_hint', 'from': resolved});
       }

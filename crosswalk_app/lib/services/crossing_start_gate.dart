@@ -16,6 +16,12 @@
 /// 거짓 "진입"이 났다(실제 폰 12/27 기록 42번에는 값이 없던 적이 없음).
 /// 2행 때문에 시작한 뒤에는 멈춰도 방향 안내가 이어진다(시작 문턱일 뿐이다).
 /// 기준값은 12/14·12/24·12/26 기록 재생으로 정했다(횡단 35번, 거짓 진입 9 → 1번).
+///
+/// T260(2026-12-28): **되돌리기.** 연석에 막 멈춘 순간에는 걷던 흔들림이 남아 거짓 시작이
+/// 난다. 시작하면 신호 안내도 꺼진다. 그래서 시작한 지 [undoWindow] 안에 흔들림이
+/// [undoMotion]보다 작은 채 [undoStill]만큼 이어지면 approach로 되돌린다.
+/// 실제 횡단 46번에서 잘못 되돌림 0, 게임 3회 거짓 시작 13곳 중 11곳을 출발 전에 되돌림
+/// (`train/crossing_t253/undo_check.py`). 흔들림 값이 없으면 되돌리지 않는다.
 library;
 
 import 'crossing_hold.dart';
@@ -31,6 +37,38 @@ class CrossingStartGate {
 
   /// 막힌 기록을 남기는 최소 간격.
   static const logInterval = Duration(seconds: 1);
+
+  /// T260: 되돌리기 값(기록 재생으로 정함).
+  static const undoWindow = Duration(seconds: 15);
+  static const undoMotion = 0.3;
+  static const undoStill = Duration(seconds: 2);
+
+  DateTime? _startedAt;
+  DateTime? _lowSince;
+
+  /// T260: 분류 결과마다 [apply] 뒤에 부른다. true면 이번 상태를 approach로 되돌린다.
+  bool shouldUndo(
+      {required String current,
+      required double? motion,
+      required DateTime now}) {
+    final started = _startedAt;
+    if (started == null) return false;
+    final crossing = DirectionResolver.isOnCrosswalk(current) ||
+        current == CrossingHold.holdLabel;
+    // 시작한 바로 그 장면에서는 [current]가 아직 approach다.
+    if ((!crossing && now != started) ||
+        now.difference(started) > undoWindow) {
+      _startedAt = _lowSince = null;
+      return false;
+    }
+    if (motion == null || motion >= undoMotion) {
+      _lowSince = null;
+      return false;
+    }
+    if (now.difference(_lowSince ??= now) < undoStill) return false;
+    _startedAt = _lowSince = null;
+    return true;
+  }
 
   DateTime? _blockLogAt;
 
@@ -56,6 +94,8 @@ class CrossingStartGate {
     };
     if (why.isEmpty) {
       _blockLogAt = null;
+      _startedAt = now;
+      _lowSince = null;
       return (label: label, log: {'act': 'start', ...values});
     }
     final last = _blockLogAt;

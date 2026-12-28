@@ -1560,6 +1560,19 @@ void main() {
   });
 
   // T133(사용자 승인 안 A): 서 있으면 같은 방향 음성 반복 대신 진동만.
+  test('T260: 같은 방향 묶음 안이라도 가장자리에 처음 닿으면 2초 뒤 한 번 말한다', () {
+    final s = FeedbackService();
+    final t0 = DateTime(2026, 12, 28, 16, 17, 24);
+    DateTime at(int ms) => t0.add(Duration(milliseconds: ms));
+    String? right(int ms, double angle, {bool edge = false}) =>
+        s.decideMessage('right', angle, at(ms), atEdge: edge);
+    expect(right(0, -40), isNotNull); // 즉시 9시 쪽으로
+    expect(right(1900, -20, edge: true), isNull); // 방금 말함
+    expect(right(2100, -20, edge: true), contains('가장자리'));
+    expect(right(5000, -20, edge: true), isNull); // 이미 가장자리를 말함
+    expect(right(7000, -20), isNull); // 묶음 6초는 그대로
+  });
+
   group('서 있을 때 같은 방향 반복 생략 (T133)', () {
     final t0 = DateTime(2026, 10, 25, 18, 9, 35);
     DateTime at(int ms) => t0.add(Duration(milliseconds: ms));

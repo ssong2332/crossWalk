@@ -204,6 +204,10 @@ class FeedbackService {
   // T120(사용자 확정 2026-10-20): 마지막으로 **말한** 이탈 경고의 단계
   // ([deviationLevel]). 같은 방향이면 이 값보다 올라갈 때만 6초 묶음을 깬다.
   int? _lastAlertLevel;
+  bool _lastAlertAtEdge = false;
+
+  /// T260: 같은 방향 묶음 안이라도, 가장자리에 처음 닿으면 마지막 말 뒤 이만큼 지나 말한다.
+  static const Duration edgeAfter = Duration(seconds: 2);
 
   /// T132 ④: 이번 프레임의 이탈 단계([deviationLevel]) — 말했는지와 무관하게
   /// [decideMessage]가 정한 값. left/right가 아니면 null. 진동 반복 간격에 쓴다.
@@ -729,7 +733,10 @@ class FeedbackService {
       EventLog.instance
           .log('say.force', {'text': message, 'why': 'still_off'});
     } else if (sameDirRepeat &&
-        now.difference(_lastAlertTime!) < sameDirectionBundle) {
+        now.difference(_lastAlertTime!) < sameDirectionBundle &&
+        !(atEdge &&
+            !_lastAlertAtEdge &&
+            now.difference(_lastAlertTime!) >= edgeAfter)) {
       if (_bundleLogText != message ||
           now.difference(_bundleLogAt!).inSeconds >= _cooldownSeconds) {
         _bundleLogAt = now;
@@ -796,6 +803,7 @@ class FeedbackService {
     _lastAlertTime = now;
     _lastAlertClass = detectedClass;
     _lastAlertLevel = level;
+    _lastAlertAtEdge = atEdge;
     _bundleLogAt = now;
     _bundleLogText = message;
     _lastDecisionRapid = rapid;

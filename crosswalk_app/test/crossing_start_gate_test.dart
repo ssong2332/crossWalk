@@ -92,6 +92,38 @@ void main() {
     });
   });
 
+  group('T260 되돌리기', () {
+    // 0초에 시작한 뒤, (초, 흔들림)마다 물어 되돌린 초를 돌려준다.
+    double? undoAt(List<(double, double?)> motions, {String current = 'front'}) {
+      final g = CrossingStartGate();
+      g.apply('front', current: 'approach', score: 1, motion: 2, now: at(0));
+      expect(g.shouldUndo(current: 'approach', motion: 2, now: at(0)), isFalse);
+      for (final (s, m) in motions) {
+        if (g.shouldUndo(current: current, motion: m, now: at(s * 1000))) {
+          return s;
+        }
+      }
+      return null;
+    }
+
+    test('0.3 미만이 2초 이어지면 되돌린다(hold에서도)', () {
+      const still = [(1.0, .2), (2.0, .1), (2.9, .1), (3.0, .1), (4.0, .1)];
+      expect(undoAt(still), 3.0);
+      expect(undoAt(still, current: hold), 3.0);
+    });
+
+    test('걷는 중·짧은 멈춤·값 없음·15초 뒤에는 되돌리지 않는다', () {
+      expect(undoAt([for (var s = 1; s < 15; s++) (s * 1.0, .3)]), isNull);
+      expect(undoAt([(1, .1), (2, .1), (2.5, .5), (3, .1), (4, .1)]), isNull);
+      expect(undoAt([(1, .1), (2, null), (3, .1), (4, .1)]), isNull);
+      expect(undoAt([(14, .1), (15.5, .1), (17, .1), (19, .1)]), isNull);
+    });
+
+    test('이미 횡단이 끝났으면 되돌리지 않는다', () {
+      expect(undoAt([(1, .1), (2, .1), (4, .1)], current: 'crossed'), isNull);
+    });
+  });
+
   group("CrossingHold '건넘' 한 장 증거", () {
     CrossingHold started() {
       final h = CrossingHold();
