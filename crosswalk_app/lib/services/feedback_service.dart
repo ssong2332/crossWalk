@@ -9,6 +9,7 @@ import 'audio_policy.dart';
 import 'direction_repeat_timer.dart';
 import 'event_log.dart';
 import 'direction_resolver.dart';
+import 'route_nav.dart' show headingOkMessage;
 import 'stillness_detector.dart';
 import 'surface_guide.dart';
 import 'vehicle_approach.dart';
@@ -1508,6 +1509,11 @@ class FeedbackService {
     if (pri == null || msg == null || at == null) return;
     // 그사이 다른 발화가 시작됐으면 그 발화가 끝날 때 다시 꺼낸다.
     if (audioPolicy.activePriority != null) return;
+    // T261: 신호 색이 기다리면 먼저 말한다. 남은 항목은 그 말이 끝날 때 다시 꺼낸다.
+    if (_signal != null && _yieldsToSignal(msg)) {
+      _pumpSignal();
+      if (audioPolicy.activePriority != null) return;
+    }
     final expiredWhy = audioPolicy.pendingExpiry(DateTime.now());
     audioPolicy.clearPending();
     if (expiredWhy != null) {
@@ -1727,6 +1733,8 @@ class FeedbackService {
     // T239: "건넜습니다"를 먼저 요청한 뒤, 횡단 중 막혔던 경로 안내를 다시 정하게 한다.
     if (DirectionResolver.isOnCrosswalk(previous) && !onCrosswalk) {
       onLeftCrosswalk?.call();
+    } else if (previous != 'approach' && atKerb) {
+      onApproach?.call();
     }
 
     // 이탈에서 회복했을 때의 확인 안내(P0 회복 순위). 처음부터 똑바로 가는
@@ -2455,6 +2463,9 @@ class FeedbackService {
 
   /// T239: 상태가 횡단보도 위에서 벗어난 순간 한 번 부른다(hold가 풀린 때 포함).
   void Function()? onLeftCrosswalk;
+
+  /// T261: 카메라가 횡단보도를 바로 앞에서 보기 시작한 순간 한 번 부른다.
+  void Function()? onApproach;
   String? _lastWalkInfo;
 
   /// T198: 지금 횡단보도 위인가(마지막 판정이 front·left·right). 경로 턴 안내는
@@ -2466,6 +2477,9 @@ class FeedbackService {
 
   /// T257: 마지막 판정이 '다 건넘'인가. [onLeftCrosswalk]에서 '건넘 없이 풀림'과 가른다.
   bool get justCrossed => _lastRawClass == 'crossed';
+
+  /// T261: 마지막 판정이 '앞에 횡단보도'인가(연석에 닿음).
+  bool get atKerb => _lastRawClass == 'approach';
 
   /// T198: 경로 안내("N미터 앞 횡단보도", "목적지 근처") — 1회성 사실이라 P1.
   /// T207 ①: [userRequested]면 사용자가 요청한 낭독(검색 목록)이라 무음 예산 밖이다.
@@ -2532,6 +2546,7 @@ class FeedbackService {
     final gapEnd = audioPolicy.nextAllowedAt;
     if (active == FeedbackPriority.p0 ||
         active == FeedbackPriority.p1 ||
+        _signal != null || // T261: 신호 색 먼저
         audioPolicy.pendingPriority != null ||
         (!cue.skipGap &&
             active == null &&
@@ -2601,6 +2616,12 @@ class FeedbackService {
     return cue.red ? s.floorSignalRedMessage : s.floorSignalGreenMessage;
   }
 
+  /// T261(사용자 승인 2026-12-28): 신호 색보다 늦게 말해도 되는 대기 안내. 게임에서 초록불이
+  /// 이 둘 뒤로 4.9~8.2초 밀려, 남은 초록이 짧을 때 출발했다. 재생 중인 말은 끊지 않는다.
+  bool _yieldsToSignal(String? message) =>
+      message == AppStrings.of(_language).approachAheadMessage ||
+      message == headingOkMessage(_language);
+
   void _pumpSignal() {
     _signalTimer?.cancel();
     _signalTimer = null;
@@ -2616,7 +2637,8 @@ class FeedbackService {
         (active == FeedbackPriority.p0 ||
             active == FeedbackPriority.p1 ||
             (!fix &&
-                (audioPolicy.pendingPriority != null ||
+                ((audioPolicy.pendingPriority != null &&
+                        !_yieldsToSignal(audioPolicy.pendingMessage)) ||
                     (active == null &&
                         gapEnd != null &&
                         DateTime.now().isBefore(gapEnd)))))) {

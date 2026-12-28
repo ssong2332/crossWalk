@@ -2573,6 +2573,28 @@ void main() {
       expect(dropped, 0);
     });
 
+    test('T261: 신호 색이 앞에 횡단보도·경로 맞아요보다 먼저, 다 건넜어요 뒤', () async {
+      for (final (pending, order) in [
+        ('앞에 횡단보도', ['초록불', '앞에 횡단보도']),
+        ('경로 맞아요', ['초록불', '경로 맞아요']),
+        ('다 건넜어요.', ['다 건넜어요.', '초록불']),
+      ]) {
+        final s = service();
+        unawaited(s.announceRoute('20미터 앞 왼쪽'));
+        await pumpEventQueue();
+        unawaited(s.announceRoute(pending));
+        s.announceSignal(red: false, text: () => '초록불', dropped: () {});
+        s.announceTurn('경로는 왼쪽', () => '경로는 왼쪽', ({required again}) {});
+        for (var i = 0; i < 3; i++) {
+          finish();
+          await wait(2300);
+        }
+        expect(spoken, ['20미터 앞 왼쪽', ...order, '경로는 왼쪽'], reason: pending);
+        finish();
+        await pumpEventQueue();
+      }
+    });
+
     test('차례가 왔는데 색이 달라졌으면(확정 전이라도) 버리고 알린다', () async {
       final s = service();
       s.audioPolicy.markStarted(FeedbackPriority.p0, message: 'x');

@@ -126,10 +126,10 @@ void main() {
         ]
       });
       final n = NavGuide(g);
-      expect(n.message(62, ko), '경로상 횡단보도 근처');
+      expect(n.message(62, ko, atKerb: true), '경로상 횡단보도 근처');
       // 안내하지 않은 횡단보도는 지난 것으로 치지 않는다(이어지는 두 번째 횡단일 수 있다).
       expect(NavGuide(g).message(68, ko, afterCrossing: true, crossed: true),
-          '경로상 횡단보도 근처');
+          '경로상 횡단보도 근처'); // 2m 앞
       n.finishAt(n.asking!);
       expect(n.message(68, ko), isNull);
       // 연석에서 잘못 시작한 횡단이 말없이 풀린 것이면 아직 안 건넜다 — 꺾기를 말하지 않는다.
@@ -267,7 +267,9 @@ void main() {
           straight([(40, 211), (50, 12), (60, 13)])));
       expect(n.message(8, ko), '30미터 앞 횡단보도'); // 32m 앞
       expect(n.message(9, ko), isNull); // 종전엔 '40미터 앞 왼쪽'까지 이어서 말함
-      expect(n.message(30, ko), '경로상 횡단보도 근처'); // T236: 건너라고 하지 않음
+      expect(n.message(30, ko), '10미터 앞 횡단보도');
+      expect(n.message(35, ko), isNull);
+      expect(n.message(38, ko, atKerb: true), '경로상 횡단보도 근처'); // T236: 건너라고 하지 않음
       expect(n.message(40, ko), isNull); // 횡단보도를 지나기 전
       expect(n.message(46, ko), '경로는 왼쪽');
       expect(n.message(52, ko), isNull);
@@ -282,12 +284,33 @@ void main() {
           '경로는 12시 방향');
       expect(
           NavGuide(RouteGeometry.fromTmap(straight([(40, 212)])))
-              .message(35, ko, heading: 0),
-          '횡단보도는 12시 방향');
+              .message(35, ko, heading: 0, atKerb: true),
+          '건너는 방향은 12시');
       expect(
-          NavGuide(RouteGeometry.fromTmap(straight([(40, 212)]))).message(35, ko),
+          NavGuide(RouteGeometry.fromTmap(straight([(40, 212)])))
+              .message(35, ko, atKerb: true),
           '왼쪽에 횡단보도');
       expect(turnAtMessage(214, ko), '8시 방향에 횡단보도');
+    });
+
+    test('T261: 다가갈 때는 거리만, 연석에 닿으면 건너는 방향', () {
+      NavGuide nav() => NavGuide(RouteGeometry.fromTmap(straight([(40, 212), (60, 12)])));
+      final n = nav();
+      expect(n.message(29, ko, heading: 90), '10미터 앞 횡단보도');
+      expect(n.message(33, ko, heading: 90), isNull);
+      expect(n.turnPending(33), isTrue, reason: '연석 전에는 "경로는 N시"도 쉰다');
+      expect(n.message(37, ko, heading: 90, atKerb: true), '건너는 방향은 9시');
+      n.finishAt(n.asking!);
+      expect(n.message(38, ko, heading: 90, atKerb: true), isNull);
+      // 카메라가 못 봐도 위치가 닿으면 말한다.
+      final gps = nav();
+      expect(gps.message(37, ko, heading: 90), '경로상 횡단보도 근처');
+      expect(gps.message(39, ko, heading: 90), isNull);
+      expect(gps.message(40, ko, heading: 90), '건너는 방향은 9시');
+      // 방향을 말하지 못한 채 다 건넜으면 그 횡단보도를 다시 말하지 않는다.
+      final c = nav();
+      expect(c.message(30, ko), '10미터 앞 횡단보도');
+      expect(c.message(38, ko, afterCrossing: true, crossed: true), '20미터 앞 왼쪽');
     });
 
     test('clockOf: 0°=12시, 오른쪽 +', () {

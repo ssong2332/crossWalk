@@ -42,8 +42,8 @@ void main() {
       ];
     }
 
-    expect(of(AppLanguage.ko), ['빨간불', '초록불', '초록불로 바뀜']);
-    expect(of(AppLanguage.en), ['Red light', 'Green light', 'Changed to green']);
+    expect(of(AppLanguage.ko), ['빨간불', '초록불, 남은 시간 모름', '초록불로 바뀜']);
+    expect(of(AppLanguage.en), ['Red light', 'Green light, time left unknown', 'Changed to green']);
     for (final m in [...of(AppLanguage.ko), ...of(AppLanguage.en)]) {
       expect(m.toLowerCase(), isNot(matches(RegExp('건너|건널|안전|가세요|cross|safe|walk|go'))));
     }

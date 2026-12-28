@@ -618,7 +618,7 @@ class AppStrings {
         '말이 없어도 초록불이라는 뜻이 아닙니다. '
         '초록불이 언제 끝날지는 알 수 없습니다.',
     floorSignalRedMessage: '빨간불',
-    floorSignalGreenMessage: '초록불',
+    floorSignalGreenMessage: '초록불, 남은 시간 모름',
     floorSignalChangedGreenMessage: '초록불로 바뀜',
     settingsCrosswalkGateLabel: '노면 횡단보도 확인 (개발)',
     settingsCrosswalkGateNote: '노면 모델이 횡단보도를 거의 못 보면 "앞에 횡단보도"를 '
@@ -836,7 +836,7 @@ class AppStrings {
         'Silence does not mean green. '
         'The app cannot tell when the green light will end.',
     floorSignalRedMessage: 'Red light',
-    floorSignalGreenMessage: 'Green light',
+    floorSignalGreenMessage: 'Green light, time left unknown',
     floorSignalChangedGreenMessage: 'Changed to green',
     settingsCrosswalkGateLabel: 'Surface crosswalk check (dev)',
     settingsCrosswalkGateNote: 'Skips "Crosswalk ahead" when the surface model barely '

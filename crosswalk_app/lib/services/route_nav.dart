@@ -268,8 +268,8 @@ String turnAtMessage(int t, AppLanguage lang, {int? clock}) {
   if (isCrosswalkType(t)) {
     if (clock != null) {
       return ko
-          ? '횡단보도는 ${clockPhrase(clock, lang)}'
-          : "The crosswalk is at ${clockPhrase(clock, lang)}";
+          ? '건너는 방향은 $clock시'
+          : "The crossing direction is ${clockPhrase(clock, lang)}";
     }
     final p = turnPhrase(t, lang)!;
     if (!ko) return '$p here';
@@ -319,6 +319,9 @@ class NavGuide {
   final _pre = <int>{};
   final _at = <int>{};
 
+  /// T261: 12m 안에서 한 번이라도 말한 횡단보도 안내점 번호.
+  final _near = <int>{};
+
   /// T257: 횡단 뒤에 한 번 더 예고한 안내점 번호.
   final _preAgain = <int>{};
 
@@ -345,11 +348,15 @@ class NavGuide {
   /// 한 번만 더 말한다. [crossed]: 그 끝이 '다 건넘'이면 true — 이미 안내한 횡단보도는 GPS가
   /// 아직 그 둘레여도 지난 것으로 친다. 연석에서 잘못 시작한 횡단이 풀린 것(none)이면 아직
   /// 안 건넜으므로 그 횡단보도에 머문다.
+  /// [atKerb](T261): 카메라가 횡단보도를 바로 앞에서 보고 있다. 시계 방향은 건너는 길의
+  /// 방향이라 연석에 닿기 전에 말하면 그쪽으로 돌아선다(게임 12/28: 연석 12m 안 29번 중
+  /// 20번이 연석 쪽과 45도 넘게 다름). 그 전에는 거리만 말한다.
   String? message(double s, AppLanguage lang,
       {bool onCrosswalk = false,
       double? heading,
       bool afterCrossing = false,
-      bool crossed = false}) {
+      bool crossed = false,
+      bool atKerb = false}) {
     // T241: 도착도 횡단 중에는 말하지 않는다(말하면서 안내를 끝내 버린다).
     if (arrived || onCrosswalk) return null;
     if (geo.length - s <= kArriveM) {
@@ -364,7 +371,7 @@ class NavGuide {
       if (crossed &&
           ahead <= kTurnAtM &&
           isCrosswalkType(g.turnType) &&
-          _at.contains(i)) {
+          _near.contains(i)) {
         _crossed.add(i);
         continue;
       }
@@ -372,13 +379,22 @@ class NavGuide {
         // 이 점을 지날 때까지 다음 점은 기다린다.
         if (asking == i || _at.contains(i)) return null;
         _pre.add(i);
+        if (isCrosswalkType(g.turnType)) {
+          final first = _near.add(i);
+          // 카메라가 못 봐도 위치가 횡단보도에 닿았으면(0m) 방향을 말한다.
+          if (!atKerb && ahead > 0) {
+            if (!first) return null;
+            lastPre = i;
+            return _preText(g, ahead, lang);
+          }
+        }
         lastAt = i;
         asking = i;
         return _atText(g, _clock(g, heading), lang);
       }
       if (ahead <= kTurnPreM && (_pre.add(i) || afterCrossing && _preAgain.add(i))) {
         lastPre = i;
-        return turnPreMessage(ahead, g.turnType, lang);
+        return _preText(g, ahead, lang);
       }
       return null;
     }
@@ -389,13 +405,22 @@ class NavGuide {
   /// 이미 지났으면 null.
   String? preNow(int i, double s, AppLanguage lang) {
     final g = geo.guides[i];
-    return g.s < s ? null : turnPreMessage(g.s - s, g.turnType, lang);
+    return g.s < s ? null : _preText(g, g.s - s, lang);
+  }
+
+  /// T261: 12m 안의 횡단보도는 방향 없이 말한다. 5m 안이면 "10미터 앞"이 틀린 말이다.
+  String _preText(GuidePoint g, double ahead, AppLanguage lang) {
+    if (!isCrosswalkType(g.turnType) || ahead > kTurnAtM) {
+      return turnPreMessage(ahead, g.turnType, lang);
+    }
+    return ahead < 5 ? turnAtMessage(211, lang) : turnPreMessage(ahead, 211, lang);
   }
 
   /// T257: 예고 [i]를 말하지 못했다 — 다음에 다시 정한다.
   void redoPre(int i) {
     _pre.remove(i);
     _preAgain.remove(i);
+    _near.remove(i);
   }
 
   int? _clock(GuidePoint g, double? heading) => heading == null

@@ -326,6 +326,7 @@ class WalkInfoService {
     _feedback = feedback;
     feedback.approachInfo = () => approachInfo(feedback.language);
     feedback.onLeftCrosswalk = _onLeftCrosswalk;
+    feedback.onApproach = _onApproach;
     _sub = (debugPositionSource?.call() ??
             Geolocator.getPositionStream(
               locationSettings: const LocationSettings(
@@ -343,6 +344,7 @@ class WalkInfoService {
     _sub = null;
     _feedback?.approachInfo = null;
     _feedback?.onLeftCrosswalk = null;
+    _feedback?.onApproach = null;
     _feedback = null;
     stopRoute();
     // 감사 12/06 8번: 다시 켰을 때 옛 위치로 검색·경로를 잡지 않게.
@@ -403,7 +405,8 @@ class WalkInfoService {
         onCrosswalk: fb.onCrosswalk,
         heading: h.src == 'compass' ? h.heading : null,
         afterCrossing: afterCrossing,
-        crossed: afterCrossing && fb.justCrossed);
+        crossed: afterCrossing && fb.justCrossed,
+        atKerb: fb.atKerb);
     if (msg == null) return false;
     // 기록에는 위치를 남기지 않는다(docs/EventLog.md).
     EventLog.instance.log('walk.turn', {
@@ -477,11 +480,18 @@ class WalkInfoService {
   /// T257: 예고도 낸다 — 12/26 17:28:32에 꺾는 곳이 24m 앞이라 "건넜습니다" 뒤 11초
   /// 동안 아무 말이 없었다. 예고도 대기 칸을 쓰지 않는 길([FeedbackService.announceTurn])로
   /// 내므로, 뒤따르는 지점 안내를 막지 않고 자리를 내준다(T239에서 뺀 까닭이 없어짐).
-  void _onLeftCrosswalk() {
+  void _onLeftCrosswalk() => _announceHere(afterCrossing: true);
+
+  /// T261: 카메라가 연석에 닿은 것을 본 순간. 서 있으면 새 위치가 안 오므로 마지막 위치로
+  /// 건너는 방향을 정한다.
+  void _onApproach() => _announceHere();
+
+  void _announceHere({bool afterCrossing = false}) {
     final nav = _nav, fb = _feedback, pos = _last;
     if (nav == null || fb == null || pos == null) return;
     final s = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude)).s;
-    if (_announceGuide(nav, fb, s, DateTime.now(), afterCrossing: true)) {
+    if (_announceGuide(nav, fb, s, DateTime.now(),
+        afterCrossing: afterCrossing)) {
       _publish();
     }
   }

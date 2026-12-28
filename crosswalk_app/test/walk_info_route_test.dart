@@ -343,6 +343,47 @@ void main() {
     });
   }
 
+  test('T261: 서 있어도 카메라가 연석을 보는 순간 횡단보도 안내를 정한다', () async {
+    final cwGeo = {
+      'features': [
+        ...geo['features']!,
+        {
+          'type': 'Feature',
+          'geometry': {
+            'type': 'Point',
+            'coordinates': [lon0, lat0 + dLat100 * 0.5]
+          },
+          'properties': {'turnType': 212},
+        },
+      ]
+    };
+    List<Object?> turns() => EventLog.instance.earlyLines
+        .map((l) => jsonDecode(l) as Map<String, dynamic>)
+        .where((m) => m['ev'] == 'walk.turn')
+        .map((m) => m['text'])
+        .toList();
+    final positions = StreamController<Position>();
+    WalkInfoService.debugPositionSource = () => positions.stream;
+    WalkInfoService.debugHttpGet = (uri, headers) async =>
+        uri.path == '/tmap/routes/pedestrian' ? cwGeo : <String, dynamic>{};
+    final fb = FeedbackService();
+    final w = WalkInfoService.instance;
+    expect(await w.start(fb), isNull);
+    positions.add(at(0));
+    await pumpEventQueue();
+    expect(await w.startRouteTo(dest), isNull);
+    positions.add(at(40));
+    await pumpEventQueue();
+    expect(turns(), ['10미터 앞 횡단보도']);
+    unawaited(fb.alert('approach', 0.9)); // 새 위치 없음
+    await pumpEventQueue();
+    // 시험에는 나침반이 없어 시계 방향 대신 종전 문장이다.
+    expect(turns(), ['10미터 앞 횡단보도', '왼쪽에 횡단보도']);
+    await w.stop();
+    await positions.close();
+    await fb.dispose();
+  });
+
   test('T257: 다 건넌 말에 다음 길이 최소 간격 없이 이어지고, 보통 꺾기 안내는 기다린다', () async {
     final fb = FeedbackService();
     final now = DateTime.now();
