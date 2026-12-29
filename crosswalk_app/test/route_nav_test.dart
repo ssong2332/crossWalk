@@ -139,7 +139,7 @@ void main() {
       expect(n.message(396, ko, afterCrossing: true, crossed: true), '목적지 근처');
     });
 
-    test('T266: 길에서 멀어졌다 돌아오면 꺾는 곳·횡단보도를 다시 말한다', () {
+    test('T266: 길에서 멀어졌다 돌아오면 꺾는 곳만 다시 말한다', () {
       final n = NavGuide(RouteGeometry.fromTmap(geo));
       expect(n.message(90, ko, heading: 0), '경로는 9시 방향');
       n.finishAt(n.asking!);
@@ -157,7 +157,7 @@ void main() {
       expect(c.message(290, ko), '10미터 앞 횡단보도');
       c.noteLeft();
       c.noteBack(290, 1);
-      expect(c.message(290, ko), '10미터 앞 횡단보도');
+      expect(c.message(290, ko), isNull, reason: '옆에서 건너지 않게');
     });
 
     test('횡단 중에는 보류 — 건넌 뒤 남은 거리로 다시', () {

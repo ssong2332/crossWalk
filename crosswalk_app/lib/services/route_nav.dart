@@ -451,8 +451,10 @@ class NavGuide {
   /// T266: "길에서 멀어짐"을 말했다.
   void noteLeft() => _left = true;
 
-  /// T266: 멀어졌던 사람이 길로 돌아왔으면 앞의 안내점 하나를 다시 말하게 한다. 전에는 한 번
+  /// T266: 멀어졌던 사람이 길로 돌아왔으면 앞의 꺾는 곳을 다시 말하게 한다. 전에는 한 번
   /// 말한 곳이라 말없이 또 지나쳤다(게임 12/30 voice3_B1: 한 모퉁이에서 14분).
+  /// 횡단보도는 다시 말하지 않는다 — 횡단보도 옆으로 돌아온 사람이 그 자리에서 건넌다
+  /// (게임 12/30 voice4_603_new: 두 번 다시 말한 뒤 두 번 다 4m·8m 옆에서 출발).
   void noteBack(double s, double d) {
     if (!_left || d > kBackM) return;
     _left = false;
@@ -461,8 +463,10 @@ class NavGuide {
       if (!_hasAt(g.turnType) || g.s - s < -kPassedM || _crossed.contains(i)) {
         continue;
       }
-      _at.remove(i);
-      redoPre(i);
+      if (isTurnType(g.turnType)) {
+        _at.remove(i);
+        redoPre(i);
+      }
       return;
     }
   }
