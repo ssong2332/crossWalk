@@ -204,6 +204,43 @@ void main() {
     });
   }
 
+  // T265: 북쪽 길에서 동쪽을 보고 옆으로 가면 돌아갈 방향을 말하고, 바로 뒤에 앞쪽 경로
+  // 방향("경로는 9시")을 섞어 말하지 않는다.
+  test('T265: 길에서 옆으로 멀어지면 몸 기준 돌아갈 방향을 말한다', () async {
+    final positions = StreamController<Position>();
+    WalkInfoService.debugPositionSource = () => positions.stream;
+    WalkInfoService.debugHttpGet = (uri, headers) async =>
+        uri.path == '/tmap/routes/pedestrian' ? geo : <String, dynamic>{};
+    final fb = FeedbackService();
+    final w = WalkInfoService.instance;
+    expect(await w.start(fb), isNull);
+    positions.add(at(30));
+    await pumpEventQueue();
+    expect(await w.startRouteTo(dest), isNull);
+    for (var i = 0; i < 10; i++) {
+      w.onHeading(90);
+    }
+    List<Object?> texts(String ev) => EventLog.instance.earlyLines
+        .map((l) => jsonDecode(l) as Map<String, dynamic>)
+        .where((m) => m['ev'] == ev)
+        .map((m) => m['text'])
+        .toList();
+    positions.add(at(30, eastM: 4, heading: 90));
+    await Future<void>.delayed(const Duration(milliseconds: 4600));
+    positions.add(at(30, eastM: 12, heading: 90));
+    await pumpEventQueue();
+    expect(texts('walk.leave'), ['길에서 멀어짐. 돌아갈 방향은 6시']);
+    final before = texts('walk.heading').length;
+    for (var i = 0; i < 5; i++) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      w.onHeading(90);
+    }
+    expect(texts('walk.heading'), hasLength(before));
+    await w.stop();
+    await positions.close();
+    await fb.dispose();
+  });
+
   // T254: 반경 검색이 오류(204 추정)거나 이름 맞는 곳이 없으면 전국 검색으로 넘어간다.
   for (final (nearName, reqs, first) in [
     ('스타필드 안성', 1, '스타필드 안성'),

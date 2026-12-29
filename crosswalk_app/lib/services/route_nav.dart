@@ -151,6 +151,12 @@ class RouteGeometry {
     return math.Point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
   }
 
+  /// T265: [p]에서 가장 가까운 경로 점을 보는 방위(도).
+  double bearingBack(math.Point<double> p) {
+    final q = pointAt(locate(p).s);
+    return normDeg(math.atan2(q.x - p.x, q.y - p.y) * 180 / math.pi);
+  }
+
   /// T230: [s]에서 [ahead]m 앞 경로 점을 보는 방위(도, 진북 0 · 시계방향 +).
   /// 꺾이는 곳 바로 앞뒤에서 한 꼭짓점 방위가 튀지 않게 앞 점을 본다.
   double bearingAhead(double s, double ahead) {
@@ -300,6 +306,11 @@ String headingOkMessage(AppLanguage lang) =>
 String headingOffMessage(int clock, AppLanguage lang) => lang == AppLanguage.ko
     ? '경로는 ${clockPhrase(clock, lang)}'
     : "The route is at ${clockPhrase(clock, lang)}";
+
+/// T265(사용자 승인 2026-12-29): 길에서 옆으로 멀어지는 중일 때.
+String leavingMessage(int clock, AppLanguage lang) => lang == AppLanguage.ko
+    ? '길에서 멀어짐. 돌아갈 방향은 $clock시'
+    : 'Leaving the route. The way back is at ${clockPhrase(clock, lang)}';
 
 String arrivedMessage(AppLanguage lang) =>
     lang == AppLanguage.ko ? '목적지 근처' : 'Near your destination';
@@ -616,6 +627,56 @@ class OffRouteDetector {
     _count = 0;
     _since = null;
     _awaySince = null;
+  }
+}
+
+/// T265: 길을 따라가지는 않고 옆으로만 멀어지는가. 횡단보도를 그냥 지나치면 진행 거리가 멈춰
+/// 곧 꺾일 곳으로 보여 [HeadingCheck]가 쉬고, 재탐색(20~30m)까지 아무 말이 없었다
+/// (게임 12/29 1.1km 3번에서 도움받은 18번 중 8번).
+/// 최근 4.5~12초 사이에 옆 거리가 4m 넘게, 그리고 진행한 거리보다 많이 늘었고, 몸이 길 반대쪽을
+/// 볼 때만 참 — GPS만 옆으로 튄 사람은 길 방향을 보고 있다. 수치는 게임 기록으로 정한 추정값.
+class LeavingDetector {
+  static const minM = 10.0, growM = 4.0, awayDeg = 90.0;
+  static const minSpan = Duration(milliseconds: 4500);
+  static const maxSpan = Duration(seconds: 12);
+  static const gap = Duration(seconds: 15);
+
+  final _h = <(DateTime, RouteFix)>[];
+  DateTime? _saidAt;
+
+  /// 방금 말했다 — 그동안 "경로는 N시"(앞쪽 경로 방향)가 다른 숫자를 말하지 않게.
+  bool saidRecently(DateTime now) =>
+      _saidAt != null && now.difference(_saidAt!) < gap;
+
+  /// 앱이 갈 방향을 말했다 — 그 뒤의 움직임만 보고 다시 판정한다(막 도는 사람에게 다른
+  /// 숫자를 말하지 않게. 게임 12/28 t263_rc9_p_5: 2초 뒤에 겹쳤다).
+  void noteDirection() => _h.clear();
+
+  /// [back]: 몸 기준 돌아갈 방향(도). 나침반을 못 믿으면 null.
+  bool update(RouteFix fix, double accuracy, DateTime now,
+      {required double? back, required bool hold}) {
+    if (accuracy > kOffRouteMaxAccuracyM) return false;
+    _h.removeWhere((e) => now.difference(e.$1) > maxSpan);
+    final leaving = fix.d >= minM &&
+        _h.any((e) =>
+            now.difference(e.$1) >= minSpan &&
+            fix.d - e.$2.d >= growM &&
+            fix.d - e.$2.d >= (fix.s - e.$2.s).abs());
+    _h.add((now, fix));
+    if (!leaving ||
+        hold ||
+        back == null ||
+        back.abs() < awayDeg ||
+        saidRecently(now)) {
+      return false;
+    }
+    _saidAt = now;
+    return true;
+  }
+
+  void reset() {
+    _h.clear();
+    _saidAt = null;
   }
 }
 

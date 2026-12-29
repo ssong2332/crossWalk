@@ -236,6 +236,68 @@ void main() {
     });
   });
 
+  group('T265 길에서 옆으로 멀어짐', () {
+    final t0 = DateTime(2026, 12, 29);
+    int? fired(List<(double, double, double)> xs, {double? back = 172, double acc = 5}) {
+      final d = LeavingDetector();
+      for (final (t, s, m) in xs) {
+        if (d.update(RouteFix(s, m), acc,
+            t0.add(Duration(milliseconds: (t * 1000).round())),
+            back: back, hold: false)) {
+          return t.round();
+        }
+      }
+      return null;
+    }
+
+    // 게임 12/29 r1t_1: 4번째 연석을 지나쳐 옆으로 감. leave_dir.py 재생에서도 218초.
+    const game = [(200.03, 125.7, 2.9), (206.54, 126.5, 4.4), (211.17, 126.5, 6.8), (213.76, 127.5, 9.5), (218.29, 127.5, 12.3), (220.87, 127.5, 15.3)];
+
+    test('지나쳐 가면 말하고, 길 쪽을 보거나 나침반·GPS를 못 믿으면 말하지 않는다', () {
+      expect(fired(game), 218);
+      expect(fired(game, back: -80), isNull);
+      expect(fired(game, back: null), isNull);
+      expect(fired(game, acc: 30), isNull);
+    });
+
+    test('길을 따라 걸으며 옆 거리만 튀면 말하지 않는다', () {
+      expect(fired([(0, 0, 3), (5, 7, 8), (10, 14, 13), (15, 21, 18)]), isNull);
+    });
+
+    test('15초 안에는 다시 말하지 않는다', () {
+      final d = LeavingDetector();
+      final said = [
+        for (var i = 0; i <= 25; i += 5)
+          if (d.update(RouteFix(50, i.toDouble()), 5, t0.add(Duration(seconds: i)),
+              back: 180, hold: false))
+            i
+      ];
+      expect(said, [10, 25]);
+    });
+
+    test('방향을 말한 뒤에는 그 뒤에 멀어진 것만 센다', () {
+      final d = LeavingDetector();
+      bool at(int s, double m) => d.update(
+          RouteFix(24, m), 5, t0.add(Duration(seconds: s)),
+          back: 180, hold: false);
+      expect(at(0, 4), isFalse);
+      expect(at(3, 8), isFalse);
+      d.noteDirection();
+      expect(at(5, 11), isFalse);
+      expect(at(10, 12), isFalse);
+      expect(at(12, 15), isTrue);
+    });
+
+    test('돌아갈 방위: 북쪽 길의 동쪽 12m에서는 서쪽', () {
+      final g = RouteGeometry.fromTmap(geo);
+      final back = g.bearingBack(const math.Point(12, 40));
+      expect(back, closeTo(270, 1));
+      expect(leavingMessage(clockOf(angleDiff(back, 90)), AppLanguage.ko),
+          '길에서 멀어짐. 돌아갈 방향은 6시');
+      expect(clockOf(angleDiff(back, 0)), 9);
+    });
+  });
+
   test('재탐색 제한: 30초 간격, 20번', () {
     final l = RerouteLimiter();
     final t0 = DateTime(2026, 11, 24, 12);

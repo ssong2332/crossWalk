@@ -249,6 +249,7 @@ class WalkInfoService {
   NavGuide? _nav;
   ({double lat, double lon, String name})? _dest;
   final _offRoute = OffRouteDetector();
+  final _leaving = LeavingDetector();
   RerouteLimiter _limiter = RerouteLimiter();
   bool _rerouting = false;
   // 감사 12/06 5번: 경로 요청 번호. 요청·안내 끝마다 올려, 늦게 온 옛 응답은 버린다.
@@ -370,10 +371,15 @@ class WalkInfoService {
     if (nav == null || fb == null) return;
     final fix = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude));
     _logPos(fix, pos, _pickHeading(), now);
-    if (!_announceGuide(nav, fb, fix.s, now)) {
+    final guided = _announceGuide(nav, fb, fix.s, now);
+    if (nav.arrived) return;
+    // 기다리는 꺾기 안내가 있으면 쉰다(announceTurn은 앞의 것을 대신한다).
+    if (_leaving.update(fix, pos.accuracy, now,
+        back: _backRel(nav, pos),
+        hold: guided || fb.onCrosswalk || _rerouting || nav.asking != null)) {
+      _announceLeaving(nav, fb);
+    } else if (!guided) {
       _checkHeading(nav, fix.s, now, walking: pos.speed >= 0.5);
-    } else if (nav.arrived) {
-      return;
     }
     final heading = _pickHeading().heading;
     final headingOff = heading != null &&
@@ -386,6 +392,7 @@ class WalkInfoService {
       // T254: 30초 제한에 걸리면 판정을 지우지 않는다 — 풀리는 다음 위치에서 바로 다시 찾게.
       if (dest != null && _limiter.tryAcquire(now)) {
         _offRoute.reset();
+        _leaving.reset();
         EventLog.instance.log('walk.offroute', {'n': _limiter.count});
         unawaited(fb.announceRoute(offRouteMessage(fb.language)));
         unawaited(fb.vibrateUrgency(Urgency.route, 'nav'));
@@ -393,6 +400,33 @@ class WalkInfoService {
       }
     }
     _publish();
+  }
+
+  /// T265: 몸 기준 돌아갈 방향(도, 오른쪽 +). 나침반을 못 믿으면 null.
+  double? _backRel(NavGuide nav, Position pos) {
+    final h = _pickHeading();
+    if (h.src != 'compass') return null;
+    return angleDiff(
+        nav.geo.bearingBack(nav.geo.frame.toXY(pos.latitude, pos.longitude)),
+        h.heading!);
+  }
+
+  /// T265: 말하기 직전에 지금 몸 방향으로 숫자를 다시 정한다. 그사이 길 쪽으로 돌았으면 버린다.
+  void _announceLeaving(NavGuide nav, FeedbackService fb) {
+    String? text() {
+      final pos = _last;
+      if (!identical(nav, _nav) || pos == null || fb.onCrosswalk) return null;
+      final back = _backRel(nav, pos);
+      return back == null || back.abs() < LeavingDetector.awayDeg
+          ? null
+          : leavingMessage(clockOf(back), fb.language);
+    }
+
+    final msg = text();
+    if (msg == null) return;
+    EventLog.instance.log('walk.leave', {'text': msg});
+    fb.announceTurn(msg, text, ({required again}) {});
+    unawaited(fb.vibrateUrgency(Urgency.route, 'nav'));
   }
 
   /// 진행 거리 [s]에서 말할 안내가 있으면 말하고 true. 목적지 근처면 경로도 끝낸다.
@@ -459,6 +493,7 @@ class WalkInfoService {
       nav.finishAt(i);
     } else {
       _headingCheck.noteTurn(now);
+      _leaving.noteDirection();
     }
     return text;
   }
@@ -521,9 +556,10 @@ class WalkInfoService {
         heading: h.src == 'compass' ? h.heading : null,
         target: nav.targetBearing(s),
         walking: walking,
-        hold: fb.onCrosswalk || nav.turnPending(s),
+        hold: fb.onCrosswalk || nav.turnPending(s) || _leaving.saidRecently(now),
         lang: fb.language);
     if (msg == null) return;
+    if (msg != headingOkMessage(fb.language)) _leaving.noteDirection();
     EventLog.instance.log('walk.heading', {'text': msg});
     unawaited(fb.announceRoute(msg));
     unawaited(fb.vibrateUrgency(
@@ -841,6 +877,7 @@ class WalkInfoService {
       _dest = dest;
       _nav = NavGuide(g);
       _offRoute.reset();
+      _leaving.reset();
       EventLog.instance.log('walk.route_start', {
         'dest': dest.name,
         'm': g.length.round(),
