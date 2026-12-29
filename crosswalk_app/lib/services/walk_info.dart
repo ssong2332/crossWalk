@@ -371,6 +371,7 @@ class WalkInfoService {
     if (nav == null || fb == null) return;
     final fix = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude));
     _logPos(fix, pos, _pickHeading(), now);
+    nav.noteBack(fix.s, fix.d);
     final guided = _announceGuide(nav, fb, fix.s, now);
     if (nav.arrived) return;
     // 기다리는 꺾기 안내가 있으면 쉰다(announceTurn은 앞의 것을 대신한다).
@@ -425,22 +426,28 @@ class WalkInfoService {
     final msg = text();
     if (msg == null) return;
     EventLog.instance.log('walk.leave', {'text': msg});
+    nav.noteLeft();
     fb.announceTurn(msg, text, ({required again}) {});
     unawaited(fb.vibrateUrgency(Urgency.route, 'nav'));
   }
 
-  /// 진행 거리 [s]에서 말할 안내가 있으면 말하고 true. 목적지 근처면 경로도 끝낸다.
+  /// 진행 거리 [s]에서 말할 안내가 있으면 말하고 true. 목적지 근처면 다 말한 뒤 경로를 끝낸다.
   /// [afterCrossing]: 횡단이 끝난 순간이면 true([_onLeftCrosswalk]).
   bool _announceGuide(NavGuide nav, FeedbackService fb, double s, DateTime now,
       {bool afterCrossing = false}) {
     final h = _pickHeading();
+    final pos = _last;
     final askedBefore = nav.asking;
     final msg = nav.message(s, fb.language,
         onCrosswalk: fb.onCrosswalk,
         heading: h.src == 'compass' ? h.heading : null,
         afterCrossing: afterCrossing,
         crossed: afterCrossing && fb.justCrossed,
-        atKerb: fb.atKerb && _kerbReady);
+        atKerb: fb.atKerb && _kerbReady,
+        toEnd: pos == null
+            ? double.infinity
+            : nav.geo.pts.last.distanceTo(
+                nav.geo.frame.toXY(pos.latitude, pos.longitude)));
     if (msg == null) return false;
     // 기록에는 위치를 남기지 않는다(docs/EventLog.md).
     EventLog.instance.log('walk.turn', {
@@ -450,9 +457,21 @@ class WalkInfoService {
     });
     final at = nav.asking;
     if (nav.arrived) {
-      unawaited(fb.announceRoute(msg));
+      // T266: 끊기거나 밀리면 다시 말한다. 전에는 요청하자마자 경로를 끝내, 못 들으면
+      // 그대로 지나쳤다(게임 12/30 voice3_A2 0.2초, B3 0.5초에 끊김).
+      fb.announceTurn(msg, () {
+        if (!identical(nav, _nav)) return null;
+        if (!fb.onCrosswalk) return msg;
+        nav.arrived = false; // 다 건너면 다시 정한다.
+        return null;
+      }, ({required again}) {
+        if (again) {
+          nav.arrived = false;
+        } else if (identical(nav, _nav)) {
+          stopRoute();
+        }
+      }, skipGap: afterCrossing, retries: 5);
       unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
-      stopRoute();
     } else if (at != null && at != askedBefore) {
       fb.announceTurn(msg, () => _turnNow(nav, fb, at, msg, now),
           ({required again}) => nav.finishAt(at, again: again),
@@ -935,7 +954,7 @@ class WalkInfoService {
     final nav = _nav;
     final pos = _last;
     final fb = _feedback;
-    if (nav == null || pos == null) return;
+    if (nav == null || pos == null || nav.arrived) return;
     final now = DateTime.now();
     final s = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude)).s;
     // T263: 연석에 서서 몸을 다 돌린 순간.

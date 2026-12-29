@@ -504,4 +504,51 @@ void main() {
     await positions.close();
     await fb.dispose();
   });
+
+  // T266: 게임 12/30 voice3_A2(0.2초)·B3(0.5초) — 도착 말이 경고에 끊기면 안내도 끝나 있었다.
+  test('T266: 도착 말이 끊기면 다시 말하고, 다 말한 뒤에 안내를 끝낸다', () async {
+    final said = <String>[];
+    Completer<int>? talking;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('flutter_tts'), (c) async {
+      if (c.method == 'stop' && !(talking?.isCompleted ?? true)) {
+        talking!.complete(1);
+      }
+      if (c.method != 'speak') return 1;
+      final a = c.arguments;
+      said.add(a is Map ? a['text'] as String : a as String);
+      return (talking = Completer<int>()).future;
+    });
+    final positions = StreamController<Position>();
+    WalkInfoService.debugPositionSource = () => positions.stream;
+    WalkInfoService.debugHttpGet = (uri, headers) async =>
+        uri.path == '/tmap/routes/pedestrian' ? geo : <String, dynamic>{};
+    final fb = FeedbackService();
+    final w = WalkInfoService.instance;
+    expect(await w.start(fb), isNull);
+    positions.add(at(0));
+    await pumpEventQueue();
+    expect(await w.startRouteTo(dest), isNull);
+    positions.add(at(100, eastM: -40)); // 끝 10m 앞
+    await pumpEventQueue();
+    expect(said, ['목적지 근처']);
+    expect(w.nav, isNotNull, reason: '아직 다 말하지 않았다');
+    unawaited(fb.alert('left', 0.9)); // P0가 끊는다
+    await pumpEventQueue();
+    expect(w.nav, isNotNull);
+    expect(w.nav!.arrived, isTrue);
+    unawaited(fb.alert('none', 0.9)); // 횡단 아님
+    for (var i = 0; i < 40 && said.where((t) => t == '목적지 근처').length < 2; i++) {
+      if (said.last != '목적지 근처' && !talking!.isCompleted) talking!.complete(1);
+      if (i % 5 == 0) positions.add(at(100, eastM: -40));
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    expect(said.where((t) => t == '목적지 근처'), hasLength(2), reason: '$said');
+    talking!.complete(1);
+    await pumpEventQueue();
+    expect(w.nav, isNull);
+    await w.stop();
+    await positions.close();
+    await fb.dispose();
+  });
 }

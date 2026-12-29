@@ -2516,12 +2516,12 @@ class FeedbackService {
   /// 말한다. [done]은 끝났을 때 한 번 — again이면 말하지 못해 나중에 다시 정해야 한다.
   /// [asked]는 처음 요청한 문장(기록용). 새 안내가 오면 기다리던 안내를 대신한다.
   /// T257: [skipGap]이면 직전 발화 뒤 최소 간격을 기다리지 않는다("다 건넜어요."에 바로
-  /// 이어지는 다음 길).
+  /// 이어지는 다음 길). T266: [retries]는 끝까지 말하지 못했을 때 다시 말할 횟수.
   void announceTurn(String asked, String? Function() text,
       void Function({required bool again}) done,
-      {bool skipGap = false}) {
+      {bool skipGap = false, int retries = 1}) {
     _turn?.done(again: false);
-    _turn = _TurnCue(asked, text, done, skipGap);
+    _turn = _TurnCue(asked, text, done, skipGap, retries);
     _pumpTurn();
     if (_turn != null) {
       EventLog.instance.log('say', {
@@ -2566,8 +2566,8 @@ class FeedbackService {
         priority: FeedbackPriority.p1,
         mustSay: true,
         afterP0: cue.skipGap, onEnd: (result) {
-      if (result != 'done' && !cue.retried && _turn == null) {
-        cue.retried = true;
+      if (result != 'done' && cue.retries > 0 && _turn == null) {
+        cue.retries--;
         _turn = cue;
         _pumpTurn();
       } else {
@@ -2731,9 +2731,9 @@ class _TurnCue {
   final String asked;
   final String? Function() text;
   final void Function({required bool again}) done;
-  bool retried = false;
+  int retries;
   final bool skipGap;
-  _TurnCue(this.asked, this.text, this.done, this.skipGap);
+  _TurnCue(this.asked, this.text, this.done, this.skipGap, this.retries);
 }
 
 /// T256: 말할 차례를 기다리는 바닥 신호등 색 하나([FeedbackService.announceSignal]).

@@ -17,6 +17,14 @@ const double kTurnAtM = 12;
 /// 목적지 근처(m).
 const double kArriveM = 20;
 
+/// T266: 목적지 앞에 아직 안 지난 꺾는 곳이 있어도 도착을 말할 거리 — 남은 길 5m, 또는 길 끝까지
+/// 직선 10m(꺾는 곳을 질러간 사람). 추정값 — 실기기로 조정.
+const double kArriveLeftM = 5, kArriveStraightM = 10;
+
+/// T266: 길에서 멀어졌다가 돌아온 것으로 볼 옆 거리(m). 추정값 — 게임 12/30에서 돌아온 사람은
+/// 대개 0~3m까지 왔다.
+const double kBackM = 5;
+
 /// 지나간 안내점으로 볼 거리(m, 진행 거리 기준 뒤쪽).
 const double kPassedM = 5;
 
@@ -343,6 +351,9 @@ class NavGuide {
   /// T257: 카메라로 다 건넌 것을 본 횡단보도 안내점 번호.
   final _crossed = <int>{};
 
+  /// T266: "길에서 멀어짐"을 말한 뒤 아직 길로 돌아오지 않았다.
+  bool _left = false;
+
   /// T241: 지점 안내를 요청했지만 아직 말하지 못한 안내점 번호. 실제로 말해야 [_at]에
   /// 들어간다([finishAt]) — 전에는 요청만 하고 버려져도 말한 것으로 쳐서 다시 안 나왔다
   /// (시뮬 12/23 auto_m1_22 s53.4 "9시 방향으로 도세요" budget, 15초 멈춤).
@@ -366,15 +377,27 @@ class NavGuide {
   /// [atKerb](T261): 카메라가 횡단보도를 바로 앞에서 보고 있다. 시계 방향은 건너는 길의
   /// 방향이라 연석에 닿기 전에 말하면 그쪽으로 돌아선다(게임 12/28: 연석 12m 안 29번 중
   /// 20번이 연석 쪽과 45도 넘게 다름). 그 전에는 거리만 말한다.
+  /// [toEnd](T266): 지금 자리에서 길 끝까지 직선 거리(m).
   String? message(double s, AppLanguage lang,
       {bool onCrosswalk = false,
       double? heading,
       bool afterCrossing = false,
       bool crossed = false,
-      bool atKerb = false}) {
+      bool atKerb = false,
+      double toEnd = double.infinity}) {
     // T241: 도착도 횡단 중에는 말하지 않는다(말하면서 안내를 끝내 버린다).
     if (arrived || onCrosswalk) return null;
-    if (geo.length - s <= kArriveM) {
+    if (crossed) {
+      for (final i in _near) {
+        final ahead = geo.guides[i].s - s;
+        if (ahead >= -kPassedM && ahead <= kTurnAtM) _crossed.add(i);
+      }
+    }
+    // T266: 남은 꺾는 곳·횡단보도를 먼저 말한다. 전에는 마지막 꺾는 곳을 말하기 전에 도착이
+    // 안내를 끝냈다(게임 12/30 도착 말 4번 모두).
+    final left = geo.length - s;
+    if (left <= kArriveM &&
+        (left <= kArriveLeftM || toEnd <= kArriveStraightM || !_guideLeft(s))) {
       arrived = true;
       return arrivedMessage(lang);
     }
@@ -383,13 +406,6 @@ class NavGuide {
       if (turnPhrase(g.turnType, lang) == null) continue;
       final ahead = g.s - s;
       if (ahead < -kPassedM || _crossed.contains(i)) continue;
-      if (crossed &&
-          ahead <= kTurnAtM &&
-          isCrosswalkType(g.turnType) &&
-          _near.contains(i)) {
-        _crossed.add(i);
-        continue;
-      }
       if (_hasAt(g.turnType) && ahead <= kTurnAtM) {
         // 이 점을 지날 때까지 다음 점은 기다린다.
         if (asking == i || _at.contains(i)) return null;
@@ -415,6 +431,40 @@ class NavGuide {
       return null;
     }
     return null;
+  }
+
+  /// T266: 길 끝까지 아직 지나지 않은 꺾는 곳이나 건너지 않은 횡단보도가 있는가.
+  bool _guideLeft(double s) {
+    for (var i = 0; i < geo.guides.length; i++) {
+      final g = geo.guides[i];
+      final ahead = g.s - s;
+      if (isTurnType(g.turnType) && ahead > 0) return true;
+      if (isCrosswalkType(g.turnType) &&
+          ahead >= -kPassedM &&
+          !_crossed.contains(i)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// T266: "길에서 멀어짐"을 말했다.
+  void noteLeft() => _left = true;
+
+  /// T266: 멀어졌던 사람이 길로 돌아왔으면 앞의 안내점 하나를 다시 말하게 한다. 전에는 한 번
+  /// 말한 곳이라 말없이 또 지나쳤다(게임 12/30 voice3_B1: 한 모퉁이에서 14분).
+  void noteBack(double s, double d) {
+    if (!_left || d > kBackM) return;
+    _left = false;
+    for (var i = 0; i < geo.guides.length; i++) {
+      final g = geo.guides[i];
+      if (!_hasAt(g.turnType) || g.s - s < -kPassedM || _crossed.contains(i)) {
+        continue;
+      }
+      _at.remove(i);
+      redoPre(i);
+      return;
+    }
   }
 
   /// T257: 횡단 직후 차례를 기다린 예고 [i]를 말하기 직전에 지금 거리로 다시 정한다.

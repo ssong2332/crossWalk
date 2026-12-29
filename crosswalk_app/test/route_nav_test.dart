@@ -99,6 +99,67 @@ void main() {
       expect(n.message(140, ko), isNull);
     });
 
+    // T266: 게임 12/30 voice3_A2·B2·B3의 마지막 길 — 끝 9.8m 앞에서 꺾는다. 꺾는 말(12m)이
+    // 나올 틈이 21.8~20m뿐이라, 3m씩 오는 위치가 건너뛰어 도착 말이 안내를 끝내 버렸다.
+    Map<String, dynamic> tail(double turnAt, int type) => {
+          'features': [
+            line([
+              [lon0, lat0],
+              [lon0, lat0 + 411 / 110540],
+            ]),
+            pt(lat0 + turnAt / 110540, lon0, type),
+          ]
+        };
+
+    test('T266: 목적지 앞에 남은 꺾는 곳을 먼저 말하고, 지난 뒤에 도착을 말한다', () {
+      final n = NavGuide(RouteGeometry.fromTmap(tail(401.2, 13)));
+      expect(n.message(366, ko), '40미터 앞 오른쪽');
+      expect(n.message(389, ko), isNull); // 22m 남음, 꺾는 곳 12.2m 앞
+      expect(n.message(392.5, ko), '경로는 오른쪽'); // 전에는 '목적지 근처'
+      n.finishAt(n.asking!);
+      expect(n.message(397, ko), isNull, reason: '아직 안 꺾었다');
+      expect(n.message(402, ko), '목적지 근처');
+    });
+
+    test('T266: 꺾는 곳을 질러가도 목적지 가까이면 도착을 말한다', () {
+      NavGuide nav() => NavGuide(RouteGeometry.fromTmap(tail(401.2, 13)));
+      expect(nav().message(398, ko, toEnd: 9), '목적지 근처');
+      expect(nav().message(398, ko, toEnd: 13), '경로는 오른쪽');
+      // 꺾는 곳이 끝에 붙어 있으면 5m 안에서 도착.
+      final n = NavGuide(RouteGeometry.fromTmap(tail(409, 13)));
+      expect(n.message(398, ko), '경로는 오른쪽');
+      n.finishAt(n.asking!);
+      expect(n.message(406.5, ko), '목적지 근처');
+    });
+
+    test('T266: 목적지 앞 횡단보도를 건너기 전에는 도착이라고 하지 않는다', () {
+      final n = NavGuide(RouteGeometry.fromTmap(tail(395, 211)));
+      expect(n.message(392, ko), '경로상 횡단보도 근처');
+      expect(n.message(396, ko), isNull, reason: '연석');
+      expect(n.message(396, ko, afterCrossing: true, crossed: true), '목적지 근처');
+    });
+
+    test('T266: 길에서 멀어졌다 돌아오면 꺾는 곳·횡단보도를 다시 말한다', () {
+      final n = NavGuide(RouteGeometry.fromTmap(geo));
+      expect(n.message(90, ko, heading: 0), '경로는 9시 방향');
+      n.finishAt(n.asking!);
+      n.noteBack(99, 2); // 멀어진 적 없음
+      expect(n.message(99, ko, heading: 0), isNull);
+      n.noteLeft();
+      n.noteBack(99, 6);
+      expect(n.message(99, ko, heading: 180), isNull, reason: '아직 길에서 멀다');
+      n.noteBack(99, 4);
+      expect(n.message(99, ko, heading: 180), '경로는 3시 방향');
+      n.finishAt(n.asking!);
+      n.noteBack(99, 2);
+      expect(n.message(99, ko, heading: 180), isNull, reason: '한 번 돌아올 때 한 번');
+      final c = NavGuide(RouteGeometry.fromTmap(tail(300, 211)));
+      expect(c.message(290, ko), '10미터 앞 횡단보도');
+      c.noteLeft();
+      c.noteBack(290, 1);
+      expect(c.message(290, ko), '10미터 앞 횡단보도');
+    });
+
     test('횡단 중에는 보류 — 건넌 뒤 남은 거리로 다시', () {
       final n = NavGuide(RouteGeometry.fromTmap(geo));
       expect(n.message(65, ko, onCrosswalk: true), isNull);
