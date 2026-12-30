@@ -426,6 +426,13 @@ void main() {
     for (var i = 0; i < 10; i++) {
       w.onHeading(90);
     }
+    // T277: 횡단보도가 바로 앞에 없으면 방향을 말하지 않는다.
+    fb.noteFrontCrosswalk(0.04, DateTime.now());
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    w.onHeading(90);
+    await pumpEventQueue();
+    expect(turns(), hasLength(1));
+    fb.noteFrontCrosswalk(0.29, DateTime.now());
     await Future<void>.delayed(const Duration(milliseconds: 250));
     w.onHeading(90);
     await pumpEventQueue();

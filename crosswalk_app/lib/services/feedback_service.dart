@@ -2500,6 +2500,26 @@ class FeedbackService {
   /// T261: 마지막 판정이 '앞에 횡단보도'인가(연석에 닿음).
   bool get atKerb => _lastRawClass == 'approach';
 
+  /// T277: 앞 칸 횡단보도 비율이 이만큼은 돼야 '바로 앞'으로 본다. 12/27 실제 횡단 12번은
+  /// 진입 1~6초 전 최대가 0.29 이상, 6m 벗어나 말한 게임 recr1은 0.04였다.
+  static const double kFrontCrosswalk = 0.15;
+  static const Duration kFrontCrosswalkHold = Duration(seconds: 6);
+  DateTime? _floorAt;
+  DateTime? _frontCrosswalkAt;
+
+  /// 노면 추론 한 번의 앞 칸(아래 절반 가운데) 횡단보도 비율.
+  void noteFrontCrosswalk(double share, DateTime now) {
+    _floorAt = now;
+    if (share >= kFrontCrosswalk) _frontCrosswalkAt = now;
+  }
+
+  /// 횡단보도가 바로 앞에 보였는가. 노면 안내가 꺼져 있으면 모르므로 종전처럼 true.
+  bool crosswalkInFront(DateTime now) {
+    bool recent(DateTime? t) =>
+        t != null && now.difference(t) <= kFrontCrosswalkHold;
+    return !recent(_floorAt) || recent(_frontCrosswalkAt);
+  }
+
   /// T198: 경로 안내("N미터 앞 횡단보도", "목적지 근처") — 1회성 사실이라 P1.
   /// T207 ①: [userRequested]면 사용자가 요청한 낭독(검색 목록)이라 무음 예산 밖이다.
   /// T231: [supersedes]면 재생 중·대기 중인 P1(검색 목록 낭독 등)을 끊고 대신한다

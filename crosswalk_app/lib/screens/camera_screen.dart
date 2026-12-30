@@ -1659,6 +1659,7 @@ class _CameraScreenState extends State<CameraScreen>
       return;
     }
     _crosswalkGate.note(f.crosswalkAll, DateTime.now());
+    _feedback.noteFrontCrosswalk(f.front.crosswalk, DateTime.now()); // T277
     // T138: 발밑(맨 아래 1/6 줄) 비율 — 연석 위 오판 확인(CurbFrontGate 표).
     final foot = _surfaceEstimator.lastFoot;
     if (foot != null) {

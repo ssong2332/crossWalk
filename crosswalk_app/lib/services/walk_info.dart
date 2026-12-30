@@ -478,7 +478,7 @@ class WalkInfoService {
         heading: h.src == 'compass' ? h.heading : null,
         afterCrossing: afterCrossing,
         crossed: afterCrossing && fb.justCrossed,
-        atKerb: fb.atKerb && _kerbReady,
+        atKerb: fb.atKerb && _kerbReady && fb.crosswalkInFront(now),
         toEnd: pos == null
             ? null
             : nav.geo.pts.last.distanceTo(
@@ -548,7 +548,8 @@ class WalkInfoService {
     final pos = _last;
     if (!identical(nav, _nav) || pos == null) return null;
     if (fb.onCrosswalk ||
-        isCrosswalkType(nav.geo.guides[i].turnType) && !_kerbReady) {
+        isCrosswalkType(nav.geo.guides[i].turnType) &&
+            !(_kerbReady && fb.crosswalkInFront(DateTime.now()))) {
       // 다 건너면 [_onLeftCrosswalk], 몸을 다 돌리면 [onHeading]이 다시 정한다.
       nav.finishAt(i, again: true);
       return null;
