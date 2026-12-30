@@ -2581,6 +2581,11 @@ class FeedbackService {
           .log('say.cancel', {'text': cue.asked, 'why': 'turn_stale'});
       return;
     }
+    if (text != cue.asked) {
+      // 기다리는 사이 숫자가 바뀌면 앞 문장이 촉각 악보의 대기 줄에 남았다(게임 12/30 recd2).
+      EventLog.instance
+          .log('say.cancel', {'text': cue.asked, 'why': 'turn_retext'});
+    }
     _cueText = text;
     unawaited(_speak(text,
         priority: FeedbackPriority.p1,

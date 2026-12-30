@@ -552,6 +552,47 @@ void main() {
     await fb.dispose();
   });
 
+  test('T276: 도착을 말한 뒤 목적지에서 멀어지면 쪽을 다시 말하고, 안내를 끄면 말하지 않는다', () async {
+    List<String> said() => EventLog.instance.earlyLines
+        .map((l) => jsonDecode(l) as Map<String, dynamic>)
+        .where((m) => m['ev'] == 'say' && m['act'] == 'speakNow')
+        .map((m) => m['text'] as String)
+        .toList();
+    for (final off in [false, true]) {
+      EventLog.instance.clearForTest();
+      final positions = StreamController<Position>();
+      WalkInfoService.debugPositionSource = () => positions.stream;
+      WalkInfoService.debugHttpGet = (uri, headers) async =>
+          uri.path == '/tmap/routes/pedestrian' ? geo : <String, dynamic>{};
+      final fb = FeedbackService();
+      final w = WalkInfoService.instance;
+      expect(await w.start(fb), isNull);
+      positions.add(at(0));
+      await pumpEventQueue();
+      expect(await w.startRouteTo(dest), isNull);
+      Future<void> walk(Position p, int halfSeconds) async {
+        for (var i = 0; i < halfSeconds; i++) {
+          w.onHeading(0);
+          if (i % 2 == 0) positions.add(p);
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+      }
+
+      for (var i = 0; i < 10; i++) {
+        w.onHeading(0);
+      }
+      await walk(at(100, eastM: -35), 10); // 목적지 15m 앞
+      expect(said(), ['목적지 근처, 9시 방향']);
+      expect(w.nav, isNull);
+      if (off) w.stopRoute();
+      await walk(at(100, eastM: -24), off ? 12 : 10); // 26m로 멀어짐
+      expect(said(), hasLength(off ? 1 : 2), reason: 'off=$off ${said()}');
+      await w.stop();
+      await positions.close();
+      await fb.dispose();
+    }
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
   // T267: (길에서 옆으로 m, 몸 방향, 끝까지 남은 m) → 나와야 할 말.
   for (final (name, pos, heading, said) in [
     ('도착: 15m 앞 목적지는 왼쪽', at(100, eastM: -35), 0.0, '목적지 근처, 9시 방향'),

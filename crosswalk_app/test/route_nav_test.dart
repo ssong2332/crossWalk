@@ -541,6 +541,28 @@ void main() {
     });
   });
 
+  test('T276 ArrivedWatch: 도착 말 뒤 8m 넘게 다시 멀어지면 참, 다 왔으면 끝', () {
+    final t0 = DateTime(2026, 12, 30, 21);
+    DateTime at(int s) => t0.add(Duration(seconds: s));
+    final w = ArrivedWatch(t0);
+    expect(w.update(20, 8, at(1)), isFalse);
+    expect(w.update(12, 8, at(9)), isFalse); // 가까워지는 중
+    expect(w.update(19, 8, at(12)), isFalse); // 7m
+    expect(w.update(21, 8, at(14)), isTrue);
+    w.noteSaid(at(14));
+    expect(w.update(30, 8, at(18)), isFalse, reason: '8초 간격');
+    expect(w.update(29, 8, at(23)), isFalse);
+    expect(w.update(38, 8, at(30)), isTrue); // 29m에서 다시 9m
+    expect(w.done, isFalse);
+    expect(w.update(41, 8, at(31)), isFalse);
+    expect(w.done, isTrue, reason: '40m 넘으면 근처가 아니다');
+
+    final near = ArrivedWatch(t0)..update(7, 8, at(3));
+    expect(near.done, isTrue, reason: 'GPS 오차 안까지 갔으면 떠나도 말하지 않는다');
+    final bad = ArrivedWatch(t0)..update(12, 8, at(3));
+    expect(bad.update(35, 80, at(20)), isFalse, reason: '위치를 못 믿을 때');
+  });
+
   test('T204 미니맵 방향: 걷는 중엔 GPS, 서면 직전 값, 처음엔 null', () {
     expect(gpsHeading(1.2, 90, null), 90);
     expect(gpsHeading(0.3, 90, 45), 45);

@@ -264,6 +264,10 @@ class WalkInfoService {
   DateTime? _viewAt;
   DateTime? _posLogAt;
   var _headingCheck = HeadingCheck();
+
+  /// T276: 도착을 말하고 끝낸 경로(목적지 좌표용). 다시 멀어지는지만 본다.
+  NavGuide? _arrivedNav;
+  ArrivedWatch _arrivedWatch = ArrivedWatch(DateTime(0));
   bool _wasOnCw = false;
 
   /// T204: 카메라 화면 미니맵이 듣는다(RouteOverlay).
@@ -364,6 +368,34 @@ class WalkInfoService {
       unawaited(refreshArea(pos.latitude, pos.longitude));
     }
     _updateRoute(pos, now);
+    _watchArrived(pos, now);
+  }
+
+  /// T276: 도착을 말한 뒤 목적지에서 다시 멀어지면 쪽을 한 번 더 말한다(최대 3번).
+  void _watchArrived(Position pos, DateTime now) {
+    final nav = _arrivedNav, fb = _feedback;
+    if (nav == null || fb == null) return;
+    final m = nav.geo.pts.last
+        .distanceTo(nav.geo.frame.toXY(pos.latitude, pos.longitude));
+    final say = _arrivedWatch.update(m, pos.accuracy, now);
+    if (_arrivedWatch.done) {
+      _arrivedNav = null;
+      _stopCompass();
+      return;
+    }
+    // 쪽을 모르면 "목적지 근처"만 되풀이하게 되므로 말하지 않는다.
+    if (!say || fb.onCrosswalk || _pickHeading().src != 'compass') return;
+    _arrivedWatch.noteSaid(now);
+    final msg = _arrivedNow(nav, fb);
+    EventLog.instance.log('walk.turn',
+        {'text': msg, 'hsrc': 'compass', 'why': 'arrived_away'});
+    fb.announceTurn(
+        msg,
+        () => identical(nav, _arrivedNav) && !fb.onCrosswalk
+            ? _arrivedNow(nav, fb)
+            : null,
+        ({required again}) {});
+    unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
   }
 
   void _updateRoute(Position pos, DateTime now) {
@@ -472,6 +504,9 @@ class WalkInfoService {
           nav.arrived = false;
         } else if (identical(nav, _nav)) {
           stopRoute();
+          _arrivedNav = nav;
+          _arrivedWatch = ArrivedWatch(DateTime.now());
+          _startCompass();
         }
       }, skipGap: afterCrossing, retries: 5);
       unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
@@ -932,6 +967,7 @@ class WalkInfoService {
       if (g.pts.length < 2) return 'network';
       _dest = dest;
       _nav = NavGuide(g);
+      _arrivedNav = null;
       _offRoute.reset();
       _leaving.reset();
       EventLog.instance.log('walk.route_start', {
@@ -951,6 +987,7 @@ class WalkInfoService {
   void stopRoute() {
     _routeGen++;
     _nav = null;
+    _arrivedNav = null;
     _dest = null;
     _heading = null;
     _stopCompass();

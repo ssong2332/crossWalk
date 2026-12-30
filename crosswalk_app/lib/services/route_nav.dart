@@ -776,6 +776,45 @@ class LeavingDetector {
   }
 }
 
+/// T276: "목적지 근처"를 말하고 안내를 끝낸 뒤, 목적지에서 다시 멀어지는가. 게임 12/30
+/// recd1·recm1·recm2는 그 말 뒤 아무 안내 없이 지나치거나 멀어져 도착하지 못했다.
+/// 한 번이라도 GPS 오차 안까지 갔으면 다 온 것으로 보고 그만둔다. 수치는 추정값.
+class ArrivedWatch {
+  static const awayM = 8.0, farM = 40.0;
+  static const gap = Duration(seconds: 8), limit = Duration(minutes: 3);
+  static const maxSay = 3;
+
+  ArrivedWatch(this._startedAt) : _saidAt = _startedAt;
+
+  final DateTime _startedAt;
+  DateTime _saidAt;
+  double _min = double.infinity;
+  int _said = 0;
+  bool done = false;
+
+  /// [m]: 목적지까지 직선 거리. 다시 말해야 하면 true.
+  bool update(double m, double accuracy, DateTime now) {
+    if (done || accuracy > kOffRouteMaxAccuracyM) return false;
+    if (m < _min) _min = m;
+    if (_min <= accuracy ||
+        m > farM ||
+        _said >= maxSay ||
+        now.difference(_startedAt) > limit) {
+      done = true;
+      return false;
+    }
+    return m - _min >= math.max(awayM, accuracy) &&
+        now.difference(_saidAt) >= gap;
+  }
+
+  /// 말했다 — 여기서 다시 멀어질 때만 또 말한다.
+  void noteSaid(DateTime now) {
+    _said++;
+    _saidAt = now;
+    _min = double.infinity;
+  }
+}
+
 /// 재탐색 제한: 30초 간격, 경로당 20번(티맵 하루 무료 한도 보호).
 class RerouteLimiter {
   DateTime? _last;
