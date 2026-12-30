@@ -135,12 +135,15 @@ class VehicleDetector {
     final yPlane = image.planes[0].bytes;
     final uPlane = image.planes[1].bytes;
     final vPlane = image.planes[2].bytes;
-    final yStride = image.planes[0].bytesPerRow;
-    final uvStride = image.planes[1].bytesPerRow;
-    final uvPixel = image.planes[1].bytesPerPixel ?? 1;
-
     // cv2.resize 좌표 관례: src = (dst + 0.5)·(원본/새 크기) − 0.5.
     final sx = dW / nw, sy = dH / nh;
+    // T273: 축마다 미리 계산한 평면 위치(점마다 목록을 만들지 않는다).
+    final col = AngleEstimator.planeOffsets(
+        image, rotationDegrees, [for (int x = 0; x < dW; x++) x],
+        vertical: false);
+    final row = AngleEstimator.planeOffsets(
+        image, rotationDegrees, [for (int y = 0; y < dH; y++) y],
+        vertical: true);
     for (int oy = 0; oy < nh; oy++) {
       final fy = ((oy + 0.5) * sy - 0.5).clamp(0.0, dH - 1.0).toDouble();
       final y0 = fy.floor(), y1 = math.min(y0 + 1, dH - 1);
@@ -154,9 +157,8 @@ class VehicleDetector {
           final px = (k & 1) == 0 ? x0 : x1;
           final py = k < 2 ? y0 : y1;
           final wgt = ((k & 1) == 0 ? 1 - wx : wx) * (k < 2 ? 1 - wy : wy);
-          final s = AngleEstimator.sensorCoord(px, py, rotationDegrees, w, h);
-          final yIdx = s[1] * yStride + s[0];
-          final uvIdx = (s[1] ~/ 2) * uvStride + (s[0] ~/ 2) * uvPixel;
+          final yIdx = row.y[py] + col.y[px];
+          final uvIdx = row.uv[py] + col.uv[px];
           if (yIdx >= yPlane.length ||
               uvIdx >= uPlane.length ||
               uvIdx >= vPlane.length) {
@@ -166,10 +168,10 @@ class VehicleDetector {
           us += wgt * uPlane[uvIdx];
           vs += wgt * vPlane[uvIdx];
         }
-        final rr = (ys + 1.402 * (vs - 128)).clamp(0, 255);
-        final gg = (ys - 0.344136 * (us - 128) - 0.714136 * (vs - 128))
-            .clamp(0, 255);
-        final bb = (ys + 1.772 * (us - 128)).clamp(0, 255);
+        final rr = AngleEstimator.clampByte(ys + 1.402 * (vs - 128));
+        final gg = AngleEstimator.clampByte(
+            ys - 0.344136 * (us - 128) - 0.714136 * (vs - 128));
+        final bb = AngleEstimator.clampByte(ys + 1.772 * (us - 128));
         final idx = oy * inputSize + ox;
         // PC는 cv2 BGR 그대로 넣는다 — 채널 0 = B, 1 = G, 2 = R.
         buf[idx] = bb.roundToDouble();
