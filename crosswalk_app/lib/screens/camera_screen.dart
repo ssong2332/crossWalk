@@ -1547,6 +1547,12 @@ class _CameraScreenState extends State<CameraScreen>
   /// 이번 프레임의 노면 결과로 길을 다시 정한다. 횡단보도·차량 처리가 모두 끝난 뒤에
   /// 부르고, 여기서 난 오류는 그쪽으로 새지 않는다.
   void _updateGroundPath() {
+    // T268: 길·위치는 그리는 쪽([_nextGroundFrame])에서만 넣어, 미리보기가 없는 게임에서는
+    // 계산이 한 번도 돌지 않았다(게임 12/30 hud 0줄). 카메라가 없으면 여기서 부른다.
+    if (_controller == null && _groundPathShown) {
+      _nextGroundFrame(
+          DateTime.now(), _groundPending?.pose.frameAspect ?? 0.75);
+    }
     final pending = _groundPending;
     if (pending == null) return;
     _groundPending = null;
