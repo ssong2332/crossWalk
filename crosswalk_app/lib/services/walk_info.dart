@@ -10,6 +10,7 @@ import 'package:sensors_plus/sensors_plus.dart';
 
 import '../localization/app_strings.dart';
 import 'audio_policy.dart';
+import 'crossing_start_gate.dart';
 import 'event_log.dart';
 import 'feedback_service.dart';
 import 'route_nav.dart';
@@ -1036,7 +1037,44 @@ class WalkInfoService {
     if (fb != null && fb.atKerb && _kerbReady && _announceGuide(nav, fb, s, now)) {
       return;
     }
+    if (fb != null && _announceSide(nav, fb, now)) return;
     _checkHeading(nav, s, now, walking: pos.speed >= 0.5);
+  }
+
+  DateTime? _sideAt;
+
+  /// T278: 연석에 서 있는데 횡단보도가 옆에만 보이면 그쪽을 말한다(기존 문장, 15초 간격).
+  /// 카메라로 본 것이라 GPS 오차와 상관없다. 실제 12/27에서는 두 번 해당했고 둘 다 맞았다.
+  bool _announceSide(NavGuide nav, FeedbackService fb, DateTime now) {
+    int side() {
+      final t = DateTime.now();
+      final m = fb.motionAt(t);
+      return fb.atKerb && m != null && m < CrossingStartGate.minMotion
+          ? fb.crosswalkSide(t)
+          : 0;
+    }
+
+    final at = _sideAt;
+    if (side() == 0 ||
+        nav.asking != null ||
+        at != null && now.difference(at) < const Duration(seconds: 15)) {
+      return false;
+    }
+    _sideAt = now;
+    String? text() {
+      final s = side();
+      return s == 0 || !identical(nav, _nav)
+          ? null
+          : turnAtMessage(s < 0 ? 212 : 213, fb.language);
+    }
+
+    final msg = text()!;
+    EventLog.instance.log('walk.turn', {'text': msg, 'hsrc': 'cam', 'why': 'side'});
+    fb.announceTurn(msg, text, ({required again}) {
+      if (again) _sideAt = null;
+    });
+    unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
+    return true;
   }
 
   void _stopCompass() {

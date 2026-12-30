@@ -2503,21 +2503,39 @@ class FeedbackService {
   /// T277: 앞 칸 횡단보도 비율이 이만큼은 돼야 '바로 앞'으로 본다. 12/27 실제 횡단 12번은
   /// 진입 1~6초 전 최대가 0.29 이상, 6m 벗어나 말한 게임 recr1은 0.04였다.
   static const double kFrontCrosswalk = 0.15;
-  static const Duration kFrontCrosswalkHold = Duration(seconds: 6);
+  static const Duration kFrontCrosswalkHold = Duration(seconds: 3);
   DateTime? _floorAt;
   DateTime? _frontCrosswalkAt;
 
-  /// 노면 추론 한 번의 앞 칸(아래 절반 가운데) 횡단보도 비율.
-  void noteFrontCrosswalk(double share, DateTime now) {
+  /// T278: 횡단보도가 옆 칸에만 보이는 쪽(-1 왼쪽, 1 오른쪽). 같은 값이 두 번 이어져야 바뀐다
+  /// (recr3에서 옆 9장 사이에 앞 1장이 끼어 틀린 말이 나왔다).
+  int _side = 0;
+  int _lastSide = 0;
+
+  /// 노면 추론 한 번의 앞 칸(아래 절반 가운데) 횡단보도 비율. T278: 옆 칸이 두 배 넘게
+  /// 많으면 바로 앞이 아니라 옆이다(게임 12/31 recr3: 왼 0.95, 앞 0.19에서 말해 틀림).
+  void noteFrontCrosswalk(double share, DateTime now,
+      {double left = 0, double right = 0}) {
     _floorAt = now;
-    if (share >= kFrontCrosswalk) _frontCrosswalkAt = now;
+    final most = left > right ? left : right;
+    if (share >= kFrontCrosswalk && share >= most / 2) _frontCrosswalkAt = now;
+    final side = most >= 0.5 && share < most / 2 ? (left > right ? -1 : 1) : 0;
+    if (side == _lastSide) _side = side;
+    _lastSide = side;
+  }
+
+  /// T278: 횡단보도가 옆에만 보이는가. -1 왼쪽, 1 오른쪽, 0 아님·모름.
+  int crosswalkSide(DateTime now) {
+    final t = _floorAt;
+    return t != null && now.difference(t) <= kFrontCrosswalkHold ? _side : 0;
   }
 
   /// 횡단보도가 바로 앞에 보였는가. 노면 안내가 꺼져 있으면 모르므로 종전처럼 true.
   bool crosswalkInFront(DateTime now) {
     bool recent(DateTime? t) =>
         t != null && now.difference(t) <= kFrontCrosswalkHold;
-    return !recent(_floorAt) || recent(_frontCrosswalkAt);
+    return !recent(_floorAt) ||
+        recent(_frontCrosswalkAt) && crosswalkSide(now) == 0;
   }
 
   /// T198: 경로 안내("N미터 앞 횡단보도", "목적지 근처") — 1회성 사실이라 P1.

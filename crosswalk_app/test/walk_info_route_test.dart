@@ -559,6 +559,53 @@ void main() {
     await fb.dispose();
   });
 
+  test('T278: 연석에 서 있는데 횡단보도가 옆 칸에만 보이면 그쪽을 말한다', () async {
+    // (왼, 앞, 오, 서 있음) → 말. 셋째는 바로 앞, 넷째는 걷는 중.
+    for (final (l, f, r, standing, want) in [
+      (0.95, 0.19, 0.0, true, '왼쪽에 횡단보도'),
+      (0.0, 0.0, 0.75, true, '오른쪽에 횡단보도'),
+      (1.0, 0.97, 0.77, true, null),
+      (0.0, 0.0, 0.75, false, null),
+    ]) {
+      EventLog.instance.clearForTest();
+      final positions = StreamController<Position>();
+      WalkInfoService.debugPositionSource = () => positions.stream;
+      WalkInfoService.debugHttpGet = (uri, headers) async =>
+          uri.path == '/tmap/routes/pedestrian' ? geo : <String, dynamic>{};
+      final fb = FeedbackService();
+      final w = WalkInfoService.instance;
+      expect(await w.start(fb), isNull);
+      positions.add(at(0));
+      await pumpEventQueue();
+      expect(await w.startRouteTo(dest), isNull);
+      unawaited(fb.alert('approach', 0.9));
+      final t0 = DateTime.now().subtract(const Duration(seconds: 4));
+      for (var ms = 0; ms <= 4000; ms += 66) {
+        fb.addAccelerometer(0, 0, standing || ms % 132 == 0 ? 9.81 : 5,
+            t0.add(Duration(milliseconds: ms)));
+      }
+      // 조금 전 한 번 앞에 보였어도 지금 옆에만 보이면 바로 앞이 아니다.
+      fb.noteFrontCrosswalk(0.6, DateTime.now());
+      for (var i = 0; i < 2; i++) {
+        fb.noteFrontCrosswalk(f, DateTime.now(), left: l, right: r);
+      }
+      expect(fb.crosswalkInFront(DateTime.now()), f > 0.5);
+      for (var i = 0; i < 3; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        w.onHeading(0);
+      }
+      final said = EventLog.instance.earlyLines
+          .map((x) => jsonDecode(x) as Map<String, dynamic>)
+          .where((m) => m['ev'] == 'walk.turn' && m['why'] == 'side')
+          .map((m) => m['text'])
+          .toList();
+      expect(said, want == null ? isEmpty : [want], reason: '$l/$f/$r');
+      await w.stop();
+      await positions.close();
+      await fb.dispose();
+    }
+  });
+
   test('T276: 도착을 말한 뒤 목적지에서 멀어지면 쪽을 다시 말하고, 안내를 끄면 말하지 않는다', () async {
     List<String> said() => EventLog.instance.earlyLines
         .map((l) => jsonDecode(l) as Map<String, dynamic>)
