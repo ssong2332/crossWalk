@@ -135,6 +135,9 @@ class CameraScreen extends StatefulWidget {
   /// `_onFrame`에 넣는다. 배포 빌드에서는 항상 null(값은 시뮬레이터 진입점만 넣는다).
   static Stream<CameraImage> Function()? debugFrameSource;
 
+  /// T271(게임 전용): 카메라 컨트롤러가 없을 때 미리보기 자리에 보일 그림과 세운 가로/세로. 배포에서는 null.
+  static ({Widget child, double aspect})? debugPreview;
+
   @override
   State<CameraScreen> createState() => _CameraScreenState();
 }
@@ -681,14 +684,18 @@ class _CameraScreenState extends State<CameraScreen>
   // 검증했고, 실기기에서 잘림·확대가 과하지 않은지 확인이 필요하다.
   Widget _buildFullBleedPreview() {
     final controller = _controller;
-    if (controller == null) return const SizedBox.shrink();
+    final debug = controller == null ? CameraScreen.debugPreview : null;
+    if (controller == null && debug == null) return const SizedBox.shrink();
+    final preview = debug == null
+        ? CameraPreview(controller!)
+        : AspectRatio(aspectRatio: debug.aspect, child: debug.child);
 
     return LayoutBuilder(
       builder: (context, constraints) {
         if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight) {
-          return CameraPreview(controller);
+          return preview;
         }
-        final camAspect = 1 / controller.value.aspectRatio;
+        final camAspect = debug?.aspect ?? 1 / controller!.value.aspectRatio;
         final boxAspect = constraints.maxWidth / constraints.maxHeight;
         final scale = camAspect >= boxAspect
             ? camAspect / boxAspect
@@ -696,7 +703,7 @@ class _CameraScreenState extends State<CameraScreen>
         return ClipRect(
           child: Transform.scale(
             scale: scale,
-            child: Center(child: CameraPreview(controller)),
+            child: Center(child: preview),
           ),
         );
       },
@@ -2738,10 +2745,12 @@ class _CameraScreenState extends State<CameraScreen>
     // 텍스트가 실제로 놓이는 상단 칩/하단 판독부에만 각자 불투명 배경을 주고
     // (상단 칩·경고 배너는 이미 자체 배경 보유), 화면 전체 스크림은 없앴다 —
     // 상태 필드는 카메라 원본 밝기 그대로 보인다.
+    final debugPreview = _controller == null ? CameraScreen.debugPreview : null;
     final showPreview = !_powerSaveMode &&
-        _controller != null &&
-        _controller!.value.isInitialized;
-    final previewAspect = showPreview ? 1 / _controller!.value.aspectRatio : 1.0;
+        (debugPreview != null || (_controller?.value.isInitialized ?? false));
+    final previewAspect = !showPreview
+        ? 1.0
+        : debugPreview?.aspect ?? 1 / _controller!.value.aspectRatio;
 
     return Scaffold(
       backgroundColor: _colorBg,
