@@ -852,6 +852,9 @@ class _CameraScreenState extends State<CameraScreen>
           current: _guidanceLabel,
           score: avg[2] + avg[3] + avg[4],
           motion: startMotion,
+          foot: startNow.difference(_footAt) <= const Duration(seconds: 2)
+              ? _footCrosswalk
+              : null,
           now: startNow);
       // T260: 시작했는데 가만히 서 있으면 아직 안 건넌 것 — approach로 되돌린다.
       final undo = _crossingStartGate.shouldUndo(
@@ -1488,6 +1491,8 @@ class _CameraScreenState extends State<CameraScreen>
   final CrosswalkSurfaceGate _crosswalkGate = CrosswalkSurfaceGate();
   final CurbFrontGate _curbFrontGate = CurbFrontGate();
   final CrossingStartGate _crossingStartGate = CrossingStartGate();
+  double? _footCrosswalk;
+  DateTime _footAt = DateTime(0);
   bool _crosswalkGateEnabled = false;
 
   bool get _surfaceRunning =>
@@ -1665,6 +1670,8 @@ class _CameraScreenState extends State<CameraScreen>
     final foot = _surfaceEstimator.lastFoot;
     if (foot != null) {
       _curbFrontGate.note(foot, DateTime.now());
+      _footCrosswalk = foot.crosswalk; // T280
+      _footAt = DateTime.now();
       _crossingHold.noteFoot(foot.ground, DateTime.now()); // T262
     }
     // T118: hold 중이면 발밑(앞 구역)이 인도·점자블록인지 센다(CrossingHold 표).

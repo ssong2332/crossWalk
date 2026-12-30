@@ -32,6 +32,26 @@ void main() {
       expect(CrossingStartGate.minMotion, 1.0);
     });
 
+    test('T280: 발밑에 횡단보도가 안 보이면 2초까지 기다린다', () {
+      String run(List<(int, double, double?)> steps) {
+        final g = CrossingStartGate();
+        return [
+          for (final (ms, score, foot) in steps)
+            g.apply('front',
+                current: 'approach', score: score, motion: 2, foot: foot,
+                now: at(ms)).label == 'front' ? '1' : '0'
+        ].join();
+      }
+
+      expect(run([(0, 1, .5)]), '1');
+      expect(run([(0, 1, null)]), '1', reason: '노면 안내가 꺼짐');
+      expect(run([(0, 1, 0), (600, 1, .9)]), '01', reason: '보이면 바로');
+      expect(run([(0, 1, 0), (900, 1, 0), (1500, .9, 0), (1800, 1, 0), (2100, 1, 0)]),
+          '00001', reason: '모델이 못 알아보는 횡단보도에서 막아 두지 않는다');
+      expect(run([(0, 1, 0), (1500, 1, 0), (3000, 1, 0), (4500, 1, 0)]), '0000',
+          reason: '1초 넘게 끊기면 처음부터');
+    });
+
     test('둘 다 넘어야 시작, 하나라도 모자라면 approach', () {
       for (final on in ['front', 'left', 'right']) {
         expect(gate(on, score: .95, motion: 1), on);

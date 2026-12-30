@@ -17,6 +17,11 @@
 /// 2행 때문에 시작한 뒤에는 멈춰도 방향 안내가 이어진다(시작 문턱일 뿐이다).
 /// 기준값은 12/14·12/24·12/26 기록 재생으로 정했다(횡단 35번, 거짓 진입 9 → 1번).
 ///
+/// T280(2026-12-31, 시험용): 4행인데 노면 모델이 발밑(맨 아래 1/6)에서 횡단보도를 [minFoot]
+/// 못 봤으면 approach — 횡단보도 옆을 걷기만 해도 "진입"이 났다(게임 recr1·recr2). 실제
+/// 12/27 진입 12번은 그 순간 모두 0.96 이상이라 늦어지지 않는다. 노면 모델이 못 알아보는
+/// 횡단보도에서 영영 막지 않게, 4행이 [footWait] 이어지면 통과시킨다.
+///
 /// T260(2026-12-28): **되돌리기.** 연석에 막 멈춘 순간에는 걷던 흔들림이 남아 거짓 시작이
 /// 난다. 시작하면 신호 안내도 꺼진다. 그래서 시작한 지 [undoWindow] 안에 흔들림이
 /// [undoMotion]보다 작은 채 [undoStill]만큼 이어지면 approach로 되돌린다.
@@ -34,6 +39,9 @@ class CrossingStartGate {
   /// `StillnessDetector.motion`(m/s²). 12/26에 서서 기다릴 때는 대부분 1.0 아래,
   /// 건널 때는 101번 중 100번이 1.2 위였다.
   static const minMotion = 1.0;
+
+  static const minFoot = 0.5;
+  static const footWait = Duration(seconds: 2);
 
   /// 막힌 기록을 남기는 최소 간격.
   static const logInterval = Duration(seconds: 1);
@@ -71,29 +79,44 @@ class CrossingStartGate {
   }
 
   DateTime? _blockLogAt;
+  DateTime? _footSince;
+  DateTime? _footLast;
 
+  /// [foot]: 최근 발밑 횡단보도 비율. 노면 안내가 꺼졌거나 오래됐으면 null(T280 확인 안 함).
   /// 이번 라벨과, 남길 것이 있으면 `start.gate` 기록 내용.
   ({String label, Map<String, Object?>? log}) apply(String label,
       {required String current,
       required double score,
       required double? motion,
+      double? foot,
       required DateTime now}) {
     if (!DirectionResolver.isOnCrosswalk(label) ||
         DirectionResolver.isOnCrosswalk(current) ||
         current == CrossingHold.holdLabel) {
       return (label: label, log: null);
     }
-    final why = [
+    var why = [
       if (score < minScore) 'score',
       if (motion != null && motion < minMotion) 'motion',
     ].join(',');
+    if (why.isEmpty && foot != null && foot < minFoot) {
+      // 점수·흔들림이 1초 안으로 끊긴 것은 이어서 센다.
+      final last = _footLast;
+      if (last == null || now.difference(last) > const Duration(seconds: 1)) {
+        _footSince = now;
+      }
+      _footLast = now;
+      if (now.difference(_footSince!) < footWait) why = 'foot';
+    }
     final values = {
       'score': double.parse(score.toStringAsFixed(3)),
       'mot': motion == null ? null : double.parse(motion.toStringAsFixed(3)),
+      if (foot != null) 'foot': double.parse(foot.toStringAsFixed(2)),
       'from': label,
     };
     if (why.isEmpty) {
       _blockLogAt = null;
+      _footLast = null;
       _startedAt = now;
       _lowSince = null;
       return (label: label, log: {'act': 'start', ...values});
