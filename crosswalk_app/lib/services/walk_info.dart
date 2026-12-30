@@ -448,7 +448,7 @@ class WalkInfoService {
         crossed: afterCrossing && fb.justCrossed,
         atKerb: fb.atKerb && _kerbReady,
         toEnd: pos == null
-            ? double.infinity
+            ? null
             : nav.geo.pts.last.distanceTo(
                 nav.geo.frame.toXY(pos.latitude, pos.longitude)));
     if (msg == null) return false;

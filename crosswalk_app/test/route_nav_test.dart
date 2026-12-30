@@ -121,6 +121,14 @@ void main() {
       expect(n.message(402, ko), '목적지 근처');
     });
 
+    test('T272: 길 옆으로 벗어나 목적지가 직선 20m보다 멀면 도착을 말하지 않는다', () {
+      final n = NavGuide(RouteGeometry.fromTmap(tail(300, 13)));
+      expect(n.message(395, ko, toEnd: 33), isNull); // 남은 길 16m, 옆 29m
+      expect(n.arrived, isFalse);
+      expect(n.message(409, ko, toEnd: 25), isNull); // 남은 길 2m
+      expect(n.message(395, ko, toEnd: 18), '목적지 근처'); // 돌아오면 말한다
+    });
+
     test('T266: 꺾는 곳을 질러가도 목적지 가까이면 도착을 말한다', () {
       NavGuide nav() => NavGuide(RouteGeometry.fromTmap(tail(401.2, 13)));
       expect(nav().message(398, ko, toEnd: 9), '목적지 근처');

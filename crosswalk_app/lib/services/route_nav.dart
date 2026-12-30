@@ -387,14 +387,14 @@ class NavGuide {
   /// [atKerb](T261): 카메라가 횡단보도를 바로 앞에서 보고 있다. 시계 방향은 건너는 길의
   /// 방향이라 연석에 닿기 전에 말하면 그쪽으로 돌아선다(게임 12/28: 연석 12m 안 29번 중
   /// 20번이 연석 쪽과 45도 넘게 다름). 그 전에는 거리만 말한다.
-  /// [toEnd](T266): 지금 자리에서 길 끝까지 직선 거리(m).
+  /// [toEnd](T266): 지금 자리에서 길 끝까지 직선 거리(m). 위치를 모르면 null.
   String? message(double s, AppLanguage lang,
       {bool onCrosswalk = false,
       double? heading,
       bool afterCrossing = false,
       bool crossed = false,
       bool atKerb = false,
-      double toEnd = double.infinity}) {
+      double? toEnd}) {
     // T241: 도착도 횡단 중에는 말하지 않는다(말하면서 안내를 끝내 버린다).
     if (arrived || onCrosswalk) return null;
     if (crossed) {
@@ -406,8 +406,13 @@ class NavGuide {
     // T266: 남은 꺾는 곳·횡단보도를 먼저 말한다. 전에는 마지막 꺾는 곳을 말하기 전에 도착이
     // 안내를 끝냈다(게임 12/30 도착 말 4번 모두).
     final left = geo.length - s;
+    // T272: 길을 따라 남은 거리만 보면 옆으로 벗어난 사람에게도 도착을 말하고 안내를 끝낸다
+    // (게임 12/30: 길에서 23~25m 옆, 목적지까지 33m). 직선 거리도 같은 거리 안이어야 한다.
     if (left <= kArriveM &&
-        (left <= kArriveLeftM || toEnd <= kArriveStraightM || !_guideLeft(s))) {
+        (toEnd ?? 0) <= kArriveM &&
+        (left <= kArriveLeftM ||
+            (toEnd ?? double.infinity) <= kArriveStraightM ||
+            !_guideLeft(s))) {
       arrived = true;
       return arrivedMessage(lang);
     }
