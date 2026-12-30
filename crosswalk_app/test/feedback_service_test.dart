@@ -2477,6 +2477,59 @@ void main() {
       expect(spoken, ['경로는 10시 방향']);
     });
 
+    test('T269: 되풀이되는 차도는 길 안내를 끊지 않고 진동만, 처음 차도는 끊는다', () async {
+      final heard = <String>[];
+      Completer<int>? talking;
+      void finish() {
+        if (!(talking?.isCompleted ?? true)) talking!.complete(1);
+      }
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (c) async {
+        if (c.method == 'stop') finish();
+        if (c.method != 'speak') return 1;
+        final a = c.arguments;
+        heard.add(a is Map ? a['text'] as String : a as String);
+        return (talking = Completer<int>()).future;
+      });
+      addTearDown(() => TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null));
+      EventLog.instance.clearForTest();
+      final s = FeedbackService();
+      addTearDown(s.dispose);
+      List<Object?> ev(String name, String key) => EventLog.instance.earlyLines
+          .map((l) => jsonDecode(l) as Map<String, dynamic>)
+          .where((m) => m['ev'] == name)
+          .map((m) => m[key])
+          .toList();
+      final done = <bool>[];
+      s.announceTurn(turn, () => turn, ({required again}) => done.add(again),
+          retries: 5);
+      await pumpEventQueue();
+      expect(heard, [turn]);
+      await s.sayRoad('차도 주의', 80); // 처음: 끊는다
+      await pumpEventQueue();
+      expect(heard, [turn, '차도 주의']);
+      finish();
+      await Future<void>.delayed(const Duration(milliseconds: 2200));
+      expect(heard, [turn, '차도 주의', turn], reason: '끊긴 안내를 다시');
+      await s.sayRoad('차도 주의', 80); // 되풀이: 진동만
+      await pumpEventQueue();
+      expect(heard, hasLength(3));
+      expect(done, isEmpty);
+      expect(ev('say.cancel', 'why'), ['road_repeat']);
+      expect(ev('vib', 'kind').where((k) => k == 'road'), hasLength(2));
+      finish();
+      await pumpEventQueue();
+      expect(done, [false]);
+      await s.sayRoad('차도 주의', 80); // 길 안내 중이 아니면 되풀이도 말한다
+      await pumpEventQueue();
+      expect(heard, hasLength(4));
+      finish();
+      await pumpEventQueue();
+    });
+
     test('더는 맞지 않으면(null) 말하지 않는다', () async {
       mockTts();
       EventLog.instance.clearForTest();

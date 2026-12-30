@@ -2355,13 +2355,32 @@ class FeedbackService {
     await sayRoad(message, shortMs);
   }
 
+  /// T269: 차도를 끝까지 말한 뒤 이 안의 차도는 되풀이로 본다(추정값, 되풀이 간격 약 3.4초의 2번).
+  static const roadRepeatYield = Duration(seconds: 7);
+  DateTime? _roadSaidAt;
+  String? _cueText; // 마지막으로 말하기 시작한 꺾기·도착 안내
+
   /// T191: 보류가 끝난 차도 안내를 지금 말하고 진동한다(T104 종전 경로 그대로).
   /// 테스트는 T132 차도(danger) 끊기 규칙을 이것으로 확인한다.
   @visibleForTesting
   Future<void> sayRoad(String message, int shortMs) async {
-    // requestedAt을 넘기지 않는다 — P0 TTL(1초)이 보류 시간을 만료로 세지 않게.
-    unawaited(_speak(message,
-        priority: FeedbackPriority.p0, rank: P0Rank.danger));
+    // T269: 방금 말한 차도를 되풀이하는 것이면 길 안내(꺾기·도착)를 끊지 않고 진동만 낸다.
+    // 게임 12/30: 3.4초마다 되풀이돼 도착 말이 6번 다 끊겼다. 처음 말하는 차도는 종전대로 끊는다.
+    final said = _roadSaidAt;
+    if (said != null &&
+        clock().difference(said) < roadRepeatYield &&
+        _cueText != null &&
+        audioPolicy.activeMessage == _cueText) {
+      EventLog.instance
+          .log('say.cancel', {'text': message, 'why': 'road_repeat'});
+    } else {
+      // requestedAt을 넘기지 않는다 — P0 TTL(1초)이 보류 시간을 만료로 세지 않게.
+      unawaited(_speak(message,
+          priority: FeedbackPriority.p0,
+          rank: P0Rank.danger, onEnd: (result) {
+        if (result == 'done') _roadSaidAt = clock();
+      }));
+    }
     // T230: 차도는 긴급 — 길게 3번(종전 짧게 3번, T104).
     await _surfaceVibrate('road', urgencyPattern(Urgency.urgent));
   }
@@ -2562,6 +2581,7 @@ class FeedbackService {
           .log('say.cancel', {'text': cue.asked, 'why': 'turn_stale'});
       return;
     }
+    _cueText = text;
     unawaited(_speak(text,
         priority: FeedbackPriority.p1,
         mustSay: true,
