@@ -581,10 +581,13 @@ class WalkInfoService {
       nav.redoPre(i);
       return null;
     }
+    // T279: 방향을 안 넘겨 '왼쪽·오른쪽'이 빠졌다(게임 12/31 recr4 "10미터 앞 왼쪽 횡단보도").
+    final h = _pickHeading();
     return nav.preNow(
         i,
         nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude)).s,
-        fb.language);
+        fb.language,
+        heading: h.src == 'compass' ? h.heading : null);
   }
 
   /// T239: 횡단 중이라 막힌 안내를 횡단이 끝나는 순간 마지막 위치로 다시 정한다. 위치는

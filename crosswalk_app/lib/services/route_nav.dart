@@ -488,9 +488,9 @@ class NavGuide {
 
   /// T257: 횡단 직후 차례를 기다린 예고 [i]를 말하기 직전에 지금 거리로 다시 정한다.
   /// 이미 지났으면 null.
-  String? preNow(int i, double s, AppLanguage lang) {
+  String? preNow(int i, double s, AppLanguage lang, {double? heading}) {
     final g = geo.guides[i];
-    return g.s < s ? null : _preText(g, g.s - s, lang);
+    return g.s < s ? null : _preText(g, g.s - s, lang, heading: heading);
   }
 
   /// T261: 12m 안의 횡단보도는 방향 없이 말한다. 5m 안이면 "10미터 앞"이 틀린 말이다.

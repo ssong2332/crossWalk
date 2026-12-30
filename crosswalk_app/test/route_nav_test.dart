@@ -454,6 +454,9 @@ void main() {
           reason: '반대로 걷는 사람에게는 왼쪽이 아니다');
       expect(nav(212).message(30, ko), '10미터 앞 횡단보도');
       expect(nav(212).message(37, ko, heading: 0), '경로상 횡단보도 근처');
+      // T279: 말하기 직전에 다시 정할 때도 쪽을 지킨다.
+      expect(nav(212).preNow(0, 30, ko, heading: 20), '10미터 앞 왼쪽 횡단보도');
+      expect(nav(212).preNow(0, 30, ko, heading: 180), '10미터 앞 횡단보도');
     });
 
     test('T267: 도착 말에 목적지 쪽', () {
