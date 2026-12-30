@@ -1243,13 +1243,14 @@ class _CameraScreenState extends State<CameraScreen>
   bool _scoreEnabled = false;
   final ScoreTimeline _score = ScoreTimeline();
 
-  void _onScoreEvent(String event, Map<String, Object?> data, DateTime at) =>
-      _score.add(event, data, at);
-
   void _setScoreEnabled(bool enabled) {
     EventLog.instance.log('set', {'key': 'score', 'value': enabled});
-    EventLog.instance.tap = enabled ? _onScoreEvent : null;
-    if (!enabled) _score.clear();
+    if (enabled) {
+      _score.attach(EventLog.instance);
+    } else {
+      _score.detach(EventLog.instance);
+      _score.clear();
+    }
     if (mounted) setState(() => _scoreEnabled = enabled);
   }
 
@@ -2223,7 +2224,7 @@ class _CameraScreenState extends State<CameraScreen>
     _accelSub?.cancel();
     _gyroSub?.cancel();
     if (_groundPathEnabled) WalkInfoService.instance.onCompass = null;
-    if (_scoreEnabled) EventLog.instance.tap = null;
+    _score.detach(EventLog.instance);
     // T153: 모듈을 떼고 끈다(STOP 뒤 연결 해제).
     if (_vibModuleEnabled) {
       _vibModuleEnabled = false;

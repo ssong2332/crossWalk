@@ -3,11 +3,8 @@ import 'dart:convert';
 import '../services/event_log.dart';
 
 /// T220 시뮬레이터 PR2: 모든 `EventLog.log` 사건을 [send]로 PC에 올린다.
-/// 기존 구독자(`tap`)는 먼저 그대로 부른다(덮어쓰지 않고 이어 붙임).
-///
-/// shortcut: `camera_screen.dart`의 점수 표시(`_setScoreEnabled`)가 tap을 직접
-/// 대입해 켜고 끄면 이 연결이 끊긴다, 시뮬레이터에서 점수 표시를 쓰게 되면 tap을
-/// 여러 구독자 목록으로 바꾼다.
+/// 기존 구독자(`tap`)는 먼저 그대로 부른다(덮어쓰지 않고 이어 붙임). 촉각 악보도 이
+/// 연결을 이어 부른다(`ScoreTimeline.attach`).
 void installEventUplink(void Function(String jsonLine) send,
     {EventLog? log}) {
   final target = log ?? EventLog.instance;

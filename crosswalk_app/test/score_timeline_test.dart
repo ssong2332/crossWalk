@@ -117,6 +117,29 @@ void main() {
   });
 
   group('EventLog.tap', () {
+    test('T270: 악보를 켜도 먼저 있던 구독자가 계속 받고, 끄면 되돌아간다', () {
+      final log = EventLog.instance;
+      final sent = <String>[];
+      void uplink(String e, Map<String, Object?> d, DateTime a) => sent.add(e);
+      log.tap = uplink;
+      addTearDown(() => log.tap = null);
+      final score = ScoreTimeline()
+        ..attach(log)
+        ..attach(log); // 두 번 켜도 한 번만
+      log.log('say', {'text': '가', 'act': 'speakNow'});
+      expect(sent, ['say']);
+      expect(score.speech, hasLength(1));
+      score.detach(log);
+      expect(log.tap, same(uplink));
+      log.log('say', {'text': '나', 'act': 'speakNow'});
+      expect(sent, ['say', 'say']);
+      expect(score.speech, hasLength(1));
+      log.tap = null; // 실제 폰: 처음부터 비어 있음
+      score.attach(log);
+      score.detach(log);
+      expect(log.tap, isNull);
+    });
+
     test('기록이 꺼져 있어도 같은 사건을 받고, 구독자 예외는 삼킨다', () {
       final log = EventLog(baseDir: () async => throw UnimplementedError());
       final got = <String>[];

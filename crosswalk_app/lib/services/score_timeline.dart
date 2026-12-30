@@ -18,6 +18,8 @@
 /// | `pos` | 위치(smooth, -2~+2) 점 |
 library;
 
+import 'event_log.dart';
+
 class ScoreSpeech {
   ScoreSpeech(this.text, this.start, {this.rate});
 
@@ -68,6 +70,29 @@ class ScorePos {
 }
 
 class ScoreTimeline {
+  void Function(String, Map<String, Object?>, DateTime)? _prevTap;
+  bool _attached = false;
+
+  /// T270: [log]의 사건을 받는다. 먼저 있던 구독자(게임으로 보내는 연결)는 그대로 이어
+  /// 부른다 — 전에는 덮어써서, 켜면 말·진동이 게임에 가지 않았다(12/30).
+  void attach(EventLog log) {
+    if (_attached) return;
+    _attached = true;
+    final prev = _prevTap = log.tap;
+    log.tap = (event, data, at) {
+      prev?.call(event, data, at);
+      add(event, data, at);
+    };
+  }
+
+  /// 받기를 그만두고 먼저 있던 구독자로 되돌린다.
+  void detach(EventLog log) {
+    if (!_attached) return;
+    _attached = false;
+    log.tap = _prevTap;
+    _prevTap = null;
+  }
+
   ScoreTimeline({this.keep = const Duration(seconds: 20)});
 
   /// 이보다 오래된 막대·표시는 버린다(화면에 그리는 창보다 넉넉히).
