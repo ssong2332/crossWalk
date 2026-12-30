@@ -602,13 +602,21 @@ class HeadingCheck {
   static const offGap = Duration(seconds: 15);
   static const confirmWindow = Duration(seconds: 20);
 
-  DateTime? _turnAt, _okSince, _offSince, _offSaidAt;
+  /// T275: 30~60°만 어긋난 채 걸으면 아무 말이 없었다(게임 12/30 recd1: 바닥 길 표시는
+  /// 22~47° 오른쪽인데 15초 넘게 침묵, 옆으로 7m 벗어나 벽에 막힘). 나침반만 믿으면 거짓이
+  /// 많으므로 GPS 진행 방향도 같은 쪽으로 [courseDeg] 넘게 어긋날 때만 말한다. 수치는 추정값
+  /// (실제 폰 38분 재생에서 1번, 게임 361분에서 46번).
+  static const courseDeg = 15.0;
+  static const midHold = Duration(seconds: 5);
+
+  DateTime? _turnAt, _okSince, _offSince, _offSaidAt, _midSince;
 
   /// 지점 안내를 막 했다.
   void noteTurn(DateTime now) {
     _turnAt = now;
     _okSince = null;
     _offSince = null;
+    _midSince = null;
   }
 
   String? update(DateTime now,
@@ -616,10 +624,12 @@ class HeadingCheck {
       required double target,
       required bool walking,
       required bool hold,
+      double? course,
       required AppLanguage lang}) {
     if (heading == null || hold) {
       _okSince = null;
       _offSince = null;
+      _midSince = null;
       return null;
     }
     final rel = angleDiff(target, heading);
@@ -638,16 +648,21 @@ class HeadingCheck {
         _okSince = null;
       }
     }
-    if (!walking || rel.abs() <= offDeg) {
-      _offSince = null;
-      return null;
-    }
-    _offSince ??= now;
+    final courseRel = course == null ? 0.0 : angleDiff(target, course);
+    final mid = walking &&
+        rel.abs() > okDeg &&
+        courseRel.abs() >= courseDeg &&
+        rel.sign == courseRel.sign;
+    _midSince = mid ? _midSince ?? now : null;
+    final off = walking && rel.abs() > offDeg;
+    _offSince = off ? _offSince ?? now : null;
     final said = _offSaidAt;
-    if (now.difference(_offSince!) >= offHold &&
+    if (((off && now.difference(_offSince!) >= offHold) ||
+            (mid && now.difference(_midSince!) >= midHold)) &&
         (said == null || now.difference(said) >= offGap)) {
       _offSaidAt = now;
       _offSince = null;
+      _midSince = null;
       return headingOffMessage(clockOf(rel), lang);
     }
     return null;

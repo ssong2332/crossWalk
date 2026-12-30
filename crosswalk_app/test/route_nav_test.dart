@@ -512,6 +512,33 @@ void main() {
       expect(at(30000, 0), isNull);
       expect(at(40000, 0, walking: true, hold: true), isNull);
     });
+
+    test('T275 HeadingCheck: 30~60° 어긋난 채 5초 걸으면 말함, GPS가 같은 쪽일 때만', () {
+      final t0 = DateTime(2026, 12, 30, 19);
+      // 목표 353°, 나침반 311°(오른쪽 42°) — 게임 recd1 56초.
+      List<String> run(double? course,
+          {double heading = 311, bool walking = true, bool hold = false}) {
+        final c = HeadingCheck();
+        return [
+          for (var i = 0; i <= 12; i++)
+            c.update(t0.add(Duration(seconds: i)),
+                heading: heading,
+                target: 353,
+                walking: walking,
+                course: course,
+                hold: hold,
+                lang: ko)
+        ].whereType<String>().toList();
+      }
+
+      expect(run(331), ['경로는 1시 방향']); // 12초 동안 한 번(15초 간격)
+      expect(run(345), isEmpty); // GPS는 거의 맞음 = 나침반 오차일 수 있음
+      expect(run(15), isEmpty); // GPS는 반대쪽
+      expect(run(null), isEmpty);
+      expect(run(331, heading: 325), isEmpty); // 28° — "경로 맞아요" 범위
+      expect(run(331, walking: false), isEmpty);
+      expect(run(331, hold: true), isEmpty);
+    });
   });
 
   test('T204 미니맵 방향: 걷는 중엔 GPS, 서면 직전 값, 처음엔 null', () {

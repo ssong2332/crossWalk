@@ -590,10 +590,14 @@ class WalkInfoService {
     final fb = _feedback;
     if (fb == null) return;
     final h = _pickHeading();
+    final pos = _last;
     final msg = _headingCheck.update(now,
         heading: h.src == 'compass' ? h.heading : null,
         target: nav.targetBearing(s),
         walking: walking,
+        course: pos != null && pos.speed >= 0.7 && pos.heading >= 0
+            ? pos.heading
+            : null,
         hold: fb.onCrosswalk || nav.turnPending(s) || _leaving.saidRecently(now),
         lang: fb.language);
     if (msg == null) return;
@@ -601,7 +605,6 @@ class WalkInfoService {
       _leaving.noteDirection();
       // T267(사용자 승인 2026-12-30): 길에서 먼 사람에게 길이 뻗은 쪽을 말하면 더 멀어진다
       // (게임 12/30 voice3_A1: 14m → 30m). 돌아갈 쪽을 말한다.
-      final pos = _last;
       final d = pos == null
           ? 0.0
           : nav.geo
