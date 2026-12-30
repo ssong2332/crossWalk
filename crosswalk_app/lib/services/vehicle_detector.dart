@@ -8,6 +8,7 @@ import 'package:meta/meta.dart';
 import 'package:onnxruntime/onnxruntime.dart';
 
 import 'angle_estimator.dart';
+import 'ort_floats.dart';
 import 'vehicle_approach.dart';
 
 /// 검출 한 번의 결과와 시간(ms). [preMs] 전처리, [infMs] 모델(다른 isolate), [totalMs] 전체.
@@ -95,16 +96,13 @@ class VehicleDetector {
           await session.runAsync(runOptions, {'images': tensor}) ?? const [];
       final infMs = infClock.elapsedMilliseconds;
       if (outputs.isEmpty) return null;
-      final raw = [
-        for (final o in outputs) ((o as OrtValueTensor).value as List).first
-      ];
+      final rows = ortFloatRows(outputs[0]!, 85);
+      final lowRows = ortFloatRows(outputs[1]!, 6);
       for (final o in outputs) {
         o?.release();
       }
-      final d = decodeAll(
-          (raw[0] as List).cast<List>(), lb.ratio, lb.width, lb.height);
-      final low = decodeObstacles(
-          (raw[1] as List).cast<List>(), lb.ratio, lb.width, lb.height);
+      final d = decodeAll(rows, lb.ratio, lb.width, lb.height);
+      final low = decodeObstacles(lowRows, lb.ratio, lb.width, lb.height);
       return VehicleDetection(d.vehicles, d.people, low, preMs, infMs,
           clock.elapsedMilliseconds);
     } finally {
