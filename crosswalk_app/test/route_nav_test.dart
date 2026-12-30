@@ -437,6 +437,22 @@ void main() {
       expect(c.message(38, ko, afterCrossing: true, crossed: true), '20미터 앞 왼쪽');
     });
 
+    test('T267: 길을 따라가면 12m 안에서도 횡단보도의 왼쪽·오른쪽을 말한다', () {
+      NavGuide nav(int t) => NavGuide(RouteGeometry.fromTmap(straight([(40, t)])));
+      expect(nav(212).message(30, ko, heading: 20), '10미터 앞 왼쪽 횡단보도');
+      expect(nav(213).message(30, ko, heading: 340), '10미터 앞 오른쪽 횡단보도');
+      expect(nav(211).message(30, ko, heading: 0), '10미터 앞 횡단보도');
+      expect(nav(212).message(30, ko, heading: 180), '10미터 앞 횡단보도',
+          reason: '반대로 걷는 사람에게는 왼쪽이 아니다');
+      expect(nav(212).message(30, ko), '10미터 앞 횡단보도');
+      expect(nav(212).message(37, ko, heading: 0), '경로상 횡단보도 근처');
+    });
+
+    test('T267: 도착 말에 목적지 쪽', () {
+      expect(arrivedMessage(ko), '목적지 근처');
+      expect(arrivedMessage(ko, clock: 10), '목적지 근처, 10시 방향');
+    });
+
     test('clockOf: 0°=12시, 오른쪽 +', () {
       expect([0, 14, 46, 60, 90, 180, -60, -90].map((a) => clockOf(a.toDouble())),
           [12, 12, 2, 2, 3, 6, 10, 9]);

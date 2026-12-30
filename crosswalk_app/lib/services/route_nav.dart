@@ -320,8 +320,18 @@ String leavingMessage(int clock, AppLanguage lang) => lang == AppLanguage.ko
     ? '길에서 멀어짐. 돌아갈 방향은 $clock시'
     : 'Leaving the route. The way back is at ${clockPhrase(clock, lang)}';
 
-String arrivedMessage(AppLanguage lang) =>
-    lang == AppLanguage.ko ? '목적지 근처' : 'Near your destination';
+/// T267(사용자 승인 2026-12-30): [clock]은 몸 기준 목적지 쪽. 게임 12/30에서 세 번 모두 목적지를
+/// 7~8m 옆에 두고 지나갔다.
+String arrivedMessage(AppLanguage lang, {int? clock}) {
+  final ko = lang == AppLanguage.ko;
+  final near = ko ? '목적지 근처' : 'Near your destination';
+  if (clock == null) return near;
+  return ko ? '$near, $clock시 방향' : '$near, at ${clockPhrase(clock, lang)}';
+}
+
+/// T267: 목적지 쪽을 말할 최소 거리 = GPS 정확도의 이 배수. 12/26·12/27 실제 폰은 정확도 가운데
+/// 8m — 8m 앞이면 방향이 45도 안에 맞을 확률이 74%, 15m 앞이면 96%(모의 계산). 추정값.
+const double kArriveDirAcc = 1.5;
 
 String offRouteMessage(AppLanguage lang) => lang == AppLanguage.ko
     ? '경로 이탈, 다시 찾는 중'
@@ -417,7 +427,7 @@ class NavGuide {
           if (!atKerb) {
             if (!first) return null;
             lastPre = i;
-            return _preText(g, ahead, lang);
+            return _preText(g, ahead, lang, heading: heading);
           }
         }
         lastAt = i;
@@ -479,8 +489,17 @@ class NavGuide {
   }
 
   /// T261: 12m 안의 횡단보도는 방향 없이 말한다. 5m 안이면 "10미터 앞"이 틀린 말이다.
-  String _preText(GuidePoint g, double ahead, AppLanguage lang) {
-    if (!isCrosswalkType(g.turnType) || ahead > kTurnAtM) {
+  /// T267(사용자 승인 2026-12-30): 몸이 길을 따라가고 있으면 5~12m에서도 왼쪽·오른쪽을 말한다.
+  /// 티맵의 왼쪽은 길을 따라온 사람 기준이라, 몸이 다른 쪽이거나 나침반이 없으면 전처럼 뺀다.
+  String _preText(GuidePoint g, double ahead, AppLanguage lang,
+      {double? heading}) {
+    final from = math.max(0.0, g.s - kTurnAtM);
+    final along = heading != null &&
+        g.s - from > 1 &&
+        angleDiff(geo.bearingAhead(from, g.s - from), heading).abs() <= 45;
+    if (!isCrosswalkType(g.turnType) ||
+        ahead > kTurnAtM ||
+        along && ahead >= 5) {
       return turnPreMessage(ahead, g.turnType, lang);
     }
     return ahead < 5 ? turnAtMessage(211, lang) : turnPreMessage(ahead, 211, lang);
@@ -701,6 +720,9 @@ class LeavingDetector {
   /// 방금 말했다 — 그동안 "경로는 N시"(앞쪽 경로 방향)가 다른 숫자를 말하지 않게.
   bool saidRecently(DateTime now) =>
       _saidAt != null && now.difference(_saidAt!) < gap;
+
+  /// T267: 다른 판정([HeadingCheck])이 돌아갈 방향을 말했다.
+  void noteSaid(DateTime now) => _saidAt = now;
 
   /// 앱이 갈 방향을 말했다 — 그 뒤의 움직임만 보고 다시 판정한다(막 도는 사람에게 다른
   /// 숫자를 말하지 않게. 게임 12/28 t263_rc9_p_5: 2초 뒤에 겹쳤다).

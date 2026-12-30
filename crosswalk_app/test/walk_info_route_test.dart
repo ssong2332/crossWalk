@@ -551,4 +551,44 @@ void main() {
     await positions.close();
     await fb.dispose();
   });
+
+  // T267: (길에서 옆으로 m, 몸 방향, 끝까지 남은 m) → 나와야 할 말.
+  for (final (name, pos, heading, said) in [
+    ('도착: 15m 앞 목적지는 왼쪽', at(100, eastM: -35), 0.0, '목적지 근처, 9시 방향'),
+    ('도착: 6m 앞이면 GPS 오차 안이라 쪽을 뺀다', at(100, eastM: -44), 0.0, '목적지 근처'),
+    ('길에서 14m, 길과 반대로 걸으면 돌아갈 쪽', at(40, eastM: 14), 180.0, '길에서 멀어짐. 돌아갈 방향은 3시'),
+    ('길에서 4m면 전처럼 길이 뻗은 쪽', at(40, eastM: 4), 180.0, '경로는 6시 방향'),
+    ('이미 돌아가는 중이면 말하지 않는다', at(40, eastM: 14), 270.0, null),
+  ]) {
+    test('T267 $name', () async {
+      final positions = StreamController<Position>();
+      WalkInfoService.debugPositionSource = () => positions.stream;
+      WalkInfoService.debugHttpGet = (uri, headers) async =>
+          uri.path == '/tmap/routes/pedestrian' ? geo : <String, dynamic>{};
+      final fb = FeedbackService();
+      final w = WalkInfoService.instance;
+      expect(await w.start(fb), isNull);
+      positions.add(at(0));
+      await pumpEventQueue();
+      expect(await w.startRouteTo(dest), isNull);
+      for (var i = 0; i < 10; i++) {
+        w.onHeading(heading);
+      }
+      positions.add(pos);
+      await pumpEventQueue();
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        w.onHeading(heading);
+      }
+      final texts = EventLog.instance.earlyLines
+          .map((l) => jsonDecode(l) as Map<String, dynamic>)
+          .where((m) => m['ev'] == 'say' && m['act'] == 'speakNow')
+          .map((m) => m['text'])
+          .toList();
+      expect(texts, said == null ? isEmpty : [said]);
+      await w.stop();
+      await positions.close();
+      await fb.dispose();
+    });
+  }
 }

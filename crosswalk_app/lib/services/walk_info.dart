@@ -263,7 +263,7 @@ class WalkInfoService {
   final _compass = <double>[];
   DateTime? _viewAt;
   DateTime? _posLogAt;
-  final _headingCheck = HeadingCheck();
+  var _headingCheck = HeadingCheck();
   bool _wasOnCw = false;
 
   /// T204: 카메라 화면 미니맵이 듣는다(RouteOverlay).
@@ -350,6 +350,7 @@ class WalkInfoService {
     stopRoute();
     // 감사 12/06 8번: 다시 켰을 때 옛 위치로 검색·경로를 잡지 않게.
     _last = null;
+    _headingCheck = HeadingCheck(); // 다시 켠 뒤에 앞 걷기의 15초 간격이 이어지지 않게.
     EventLog.instance.log('walk.stop', const {});
   }
 
@@ -413,12 +414,14 @@ class WalkInfoService {
   }
 
   /// T265: 말하기 직전에 지금 몸 방향으로 숫자를 다시 정한다. 그사이 길 쪽으로 돌았으면 버린다.
-  void _announceLeaving(NavGuide nav, FeedbackService fb) {
+  /// [minDeg]: 돌아갈 쪽이 이보다 덜 어긋나면 이미 돌아가는 중이라 말하지 않는다.
+  void _announceLeaving(NavGuide nav, FeedbackService fb,
+      {double minDeg = LeavingDetector.awayDeg}) {
     String? text() {
       final pos = _last;
       if (!identical(nav, _nav) || pos == null || fb.onCrosswalk) return null;
       final back = _backRel(nav, pos);
-      return back == null || back.abs() < LeavingDetector.awayDeg
+      return back == null || back.abs() < minDeg
           ? null
           : leavingMessage(clockOf(back), fb.language);
     }
@@ -461,7 +464,7 @@ class WalkInfoService {
       // 그대로 지나쳤다(게임 12/30 voice3_A2 0.2초, B3 0.5초에 끊김).
       fb.announceTurn(msg, () {
         if (!identical(nav, _nav)) return null;
-        if (!fb.onCrosswalk) return msg;
+        if (!fb.onCrosswalk) return _arrivedNow(nav, fb);
         nav.arrived = false; // 다 건너면 다시 정한다.
         return null;
       }, ({required again}) {
@@ -486,6 +489,22 @@ class WalkInfoService {
       unawaited(fb.announceRoute(msg));
     }
     return true;
+  }
+
+  /// T267: 도착 말. 목적지가 GPS 오차보다 충분히 멀고 나침반을 믿을 수 있으면 쪽도 말한다.
+  String _arrivedNow(NavGuide nav, FeedbackService fb) {
+    final pos = _last, h = _pickHeading();
+    int? clock;
+    if (pos != null && h.src == 'compass') {
+      final me = nav.geo.frame.toXY(pos.latitude, pos.longitude);
+      final to = nav.geo.pts.last;
+      if (me.distanceTo(to) >= pos.accuracy * kArriveDirAcc) {
+        clock = clockOf(angleDiff(
+            math.atan2(to.x - me.x, to.y - me.y) * 180 / math.pi,
+            h.heading!));
+      }
+    }
+    return arrivedMessage(fb.language, clock: clock);
   }
 
   /// T241: 꺾기 안내 [i]를 말하기 직전에 부른다 — 지금 말할 문장, 더는 맞지 않으면 null.
@@ -578,7 +597,22 @@ class WalkInfoService {
         hold: fb.onCrosswalk || nav.turnPending(s) || _leaving.saidRecently(now),
         lang: fb.language);
     if (msg == null) return;
-    if (msg != headingOkMessage(fb.language)) _leaving.noteDirection();
+    if (msg != headingOkMessage(fb.language)) {
+      _leaving.noteDirection();
+      // T267(사용자 승인 2026-12-30): 길에서 먼 사람에게 길이 뻗은 쪽을 말하면 더 멀어진다
+      // (게임 12/30 voice3_A1: 14m → 30m). 돌아갈 쪽을 말한다.
+      final pos = _last;
+      final d = pos == null
+          ? 0.0
+          : nav.geo
+              .locate(nav.geo.frame.toXY(pos.latitude, pos.longitude))
+              .d;
+      if (pos != null && d > LeavingDetector.minM && d > pos.accuracy) {
+        _leaving.noteSaid(now);
+        _announceLeaving(nav, fb, minDeg: HeadingCheck.offDeg);
+        return;
+      }
+    }
     EventLog.instance.log('walk.heading', {'text': msg});
     unawaited(fb.announceRoute(msg));
     unawaited(fb.vibrateUrgency(
