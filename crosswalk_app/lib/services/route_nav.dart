@@ -620,6 +620,11 @@ class HeadingCheck {
   static const courseDeg = 15.0;
   static const midHold = Duration(seconds: 5);
 
+  /// T284: 멈춰 선 사람이 길과 60° 넘게 어긋나 있으면 10초 뒤, 30초 간격으로 말한다(게임
+  /// 12/31 rgate602·603: 길을 등지고 서서 50초 넘게 침묵). 실제 12/27 밤 18분에서는 0번.
+  static const stillHold = Duration(seconds: 10);
+  static const stillGap = Duration(seconds: 30);
+
   DateTime? _turnAt, _okSince, _offSince, _offSaidAt, _midSince;
 
   /// 지점 안내를 막 했다.
@@ -635,6 +640,7 @@ class HeadingCheck {
       required double target,
       required bool walking,
       required bool hold,
+      bool standing = false,
       double? course,
       required AppLanguage lang}) {
     if (heading == null || hold) {
@@ -665,12 +671,14 @@ class HeadingCheck {
         courseRel.abs() >= courseDeg &&
         rel.sign == courseRel.sign;
     _midSince = mid ? _midSince ?? now : null;
-    final off = walking && rel.abs() > offDeg;
+    final off = (walking || standing) && rel.abs() > offDeg;
     _offSince = off ? _offSince ?? now : null;
     final said = _offSaidAt;
-    if (((off && now.difference(_offSince!) >= offHold) ||
+    if (((off &&
+                now.difference(_offSince!) >= (walking ? offHold : stillHold)) ||
             (mid && now.difference(_midSince!) >= midHold)) &&
-        (said == null || now.difference(said) >= offGap)) {
+        (said == null ||
+            now.difference(said) >= (walking ? offGap : stillGap))) {
       _offSaidAt = now;
       _offSince = null;
       _midSince = null;

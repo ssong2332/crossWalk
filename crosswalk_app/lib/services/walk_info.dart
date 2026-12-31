@@ -635,6 +635,8 @@ class WalkInfoService {
         heading: h.src == 'compass' ? h.heading : null,
         target: nav.targetBearing(s),
         walking: walking,
+        // T284: 횡단보도 앞에서 신호를 기다리는 동안은 쉰다.
+        standing: !walking && !fb.atKerb,
         course: pos != null && pos.speed >= 0.7 && pos.heading >= 0
             ? pos.heading
             : null,

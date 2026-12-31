@@ -516,6 +516,29 @@ void main() {
       expect(at(40000, 0, walking: true, hold: true), isNull);
     });
 
+    test('T284 HeadingCheck: 길을 등지고 멈춰 있으면 10초 뒤, 30초 간격으로 말한다', () {
+      List<int> said(double heading, {bool standing = true}) {
+        final c = HeadingCheck();
+        final t0 = DateTime(2026);
+        return [
+          for (var s = 0; s <= 45; s++)
+            if (c.update(t0.add(Duration(seconds: s)),
+                    heading: heading,
+                    target: 0,
+                    walking: false,
+                    standing: standing,
+                    hold: false,
+                    lang: AppLanguage.ko) !=
+                null)
+              s
+        ];
+      }
+
+      expect(said(130), [10, 40]);
+      expect(said(50), isEmpty); // 60도 안
+      expect(said(130, standing: false), isEmpty); // 횡단보도 앞에서 기다림
+    });
+
     test('T275 HeadingCheck: 30~60° 어긋난 채 5초 걸으면 말함, GPS가 같은 쪽일 때만', () {
       final t0 = DateTime(2026, 12, 30, 19);
       // 목표 353°, 나침반 311°(오른쪽 42°) — 게임 recd1 56초.
