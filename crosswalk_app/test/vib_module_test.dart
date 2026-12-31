@@ -323,7 +323,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       final said = _lines('say').map((m) => m['text']).toList();
       expect(said.where((x) => x == ko.vibModuleNotFoundMessage), hasLength(1));
-      expect(ko.vibModuleNotFoundMessage, '진동 모듈 연결 안 됨, 폰 진동으로 안내합니다');
+      expect(ko.vibModuleNotFoundMessage, '모듈 연결 실패, 폰 진동 사용');
     });
 
     test('노면: 차도는 양쪽 모터 PATTERN', () async {

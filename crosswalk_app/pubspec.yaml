@@ -15,6 +15,7 @@ dependencies:
   # (camera 0.11.2가 이 스트림을 노출하지 않음). 이미 camera가 끌어온 2.12.0.
   camera_platform_interface: ^2.12.0
   onnxruntime: ^1.4.0
+  ffi: ^2.1.0 # T274: onnxruntime이 이미 쓰는 것과 같은 버전(출력 바로 읽기)
   flutter_tts: ^4.0.2
   vibration: ^2.0.0
   image: ^4.1.7

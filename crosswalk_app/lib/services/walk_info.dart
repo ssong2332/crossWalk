@@ -10,6 +10,7 @@ import 'package:sensors_plus/sensors_plus.dart';
 
 import '../localization/app_strings.dart';
 import 'audio_policy.dart';
+import 'crossing_start_gate.dart';
 import 'event_log.dart';
 import 'feedback_service.dart';
 import 'route_nav.dart';
@@ -129,7 +130,10 @@ class WalkStrings {
 /// T205: 목적지 검색 결과 수.
 const int kPlaceCount = 5;
 
-/// T205: 이보다 먼 검색 결과(m)는 목록 뒤로 보낸다(표시는 함).
+/// T254: 가까운 곳 검색 반경(km) — 티맵 허용 최댓값.
+const int kPlaceRadiusKm = 33;
+
+/// T205: 이보다 먼 검색 결과(m)는 목록에서 거리를 흐리게 보인다.
 const double kPlaceFarM = 20000;
 
 /// T205: 목적지 검색 결과 한 곳. [distM] = 현재 위치에서 직선 거리(m).
@@ -142,11 +146,31 @@ class Place {
   const Place(this.name, this.lat, this.lon, this.distM);
 }
 
-/// T205: [kPlaceFarM] 안은 티맵 순서 그대로 앞에, 넘는 것은 뒤에(서로는 티맵 순서).
-List<Place> orderPlaces(List<Place> ps) => [
-      ...ps.where((p) => p.distM <= kPlaceFarM),
-      ...ps.where((p) => p.distM > kPlaceFarM),
-    ];
+/// T254: 검색어의 낱말이 이름에 모두 들어 있는지(대소문자·띄어쓰기 무시).
+bool nameMatches(Place p, String keyword) {
+  final name = p.name.toLowerCase().replaceAll(' ', '');
+  return keyword.toLowerCase().trim().split(RegExp(r'\s+')).every(name.contains);
+}
+
+/// T254: 가까운 곳([near])부터 [kPlaceCount]곳. 이름이 맞는 곳을 먼저 — 티맵은 주소·업종이
+/// 맞는 곳도 준다. 이름 맞는 가까운 곳이 없으면 전국 결과([wide])에 두 자리 이상 남긴다.
+List<Place> orderPlaces(List<Place> near, List<Place> wide, String keyword) {
+  final close = [...near]..sort((a, b) => a.distM.compareTo(b.distM));
+  final named = close.where((p) => nameMatches(p, keyword));
+  if (named.isNotEmpty) {
+    return [...named, ...close.where((p) => !nameMatches(p, keyword))]
+        .take(kPlaceCount)
+        .toList();
+  }
+  final out = close.take(wide.isEmpty ? kPlaceCount : kPlaceCount - 2).toList();
+  for (final p in wide) {
+    if (out.length < kPlaceCount &&
+        !out.any((o) => o.name == p.name && o.distM == p.distM)) {
+      out.add(p);
+    }
+  }
+  return out..sort((a, b) => a.distM.compareTo(b.distM));
+}
 
 /// T205: 거리 말·글자 — 1km 미만은 10m 단위, 이상은 0.1km 단위.
 String placeDistance(double m, AppLanguage lang) {
@@ -217,13 +241,16 @@ class WalkInfoService {
   StreamSubscription<Position>? _sub;
   FeedbackService? _feedback;
   Position? _last;
+  DateTime? _lastAt;
   String? _area;
   DateTime? _areaCheckedAt;
-  List<CrosswalkInfo> _std = const [];
-  List<CrosswalkInfo> _signlamp = const [];
+  // null = 지금 지역 자료를 아직 못 받음(1분마다 다시 받는다).
+  List<CrosswalkInfo>? _std;
+  List<CrosswalkInfo>? _signlamp;
   NavGuide? _nav;
   ({double lat, double lon, String name})? _dest;
   final _offRoute = OffRouteDetector();
+  final _leaving = LeavingDetector();
   RerouteLimiter _limiter = RerouteLimiter();
   bool _rerouting = false;
   // 감사 12/06 5번: 경로 요청 번호. 요청·안내 끝마다 올려, 늦게 온 옛 응답은 버린다.
@@ -237,10 +264,37 @@ class WalkInfoService {
   final _compass = <double>[];
   DateTime? _viewAt;
   DateTime? _posLogAt;
-  final _headingCheck = HeadingCheck();
+  var _headingCheck = HeadingCheck();
+
+  /// T276: 도착을 말하고 끝낸 경로(목적지 좌표용). 다시 멀어지는지만 본다.
+  NavGuide? _arrivedNav;
+  ArrivedWatch _arrivedWatch = ArrivedWatch(DateTime(0));
+  bool _wasOnCw = false;
 
   /// T204: 카메라 화면 미니맵이 듣는다(RouteOverlay).
   final ValueNotifier<RouteView?> view = ValueNotifier(null);
+
+  /// T246: 나침반 표본을 하나씩 넘겨받을 곳(노면 길 표시). 없으면 null.
+  void Function(double heading)? onCompass;
+
+  /// T246: 경로 안내 중의 경로와 마지막 위치. 안내 중이 아니거나 위치가 없으면 null.
+  ({
+    RouteGeometry geo,
+    math.Point<double> me,
+    double acc,
+    double speed,
+    DateTime at
+  })? get routeFix {
+    final geo = _nav?.geo, pos = _last, at = _lastAt;
+    if (geo == null || pos == null || at == null) return null;
+    return (
+      geo: geo,
+      me: geo.frame.toXY(pos.latitude, pos.longitude),
+      acc: pos.accuracy,
+      speed: pos.speed,
+      at: at
+    );
+  }
 
   bool get running => _sub != null;
   NavGuide? get nav => _nav;
@@ -278,6 +332,7 @@ class WalkInfoService {
     _feedback = feedback;
     feedback.approachInfo = () => approachInfo(feedback.language);
     feedback.onLeftCrosswalk = _onLeftCrosswalk;
+    feedback.onApproach = _onApproach;
     _sub = (debugPositionSource?.call() ??
             Geolocator.getPositionStream(
               locationSettings: const LocationSettings(
@@ -295,22 +350,53 @@ class WalkInfoService {
     _sub = null;
     _feedback?.approachInfo = null;
     _feedback?.onLeftCrosswalk = null;
+    _feedback?.onApproach = null;
     _feedback = null;
     stopRoute();
     // 감사 12/06 8번: 다시 켰을 때 옛 위치로 검색·경로를 잡지 않게.
     _last = null;
+    _headingCheck = HeadingCheck(); // 다시 켠 뒤에 앞 걷기의 15초 간격이 이어지지 않게.
     EventLog.instance.log('walk.stop', const {});
   }
 
   void _onPosition(Position pos) {
     _last = pos;
     final now = DateTime.now();
+    _lastAt = now;
     final checked = _areaCheckedAt;
     if (checked == null || now.difference(checked).inSeconds >= 60) {
       _areaCheckedAt = now;
-      unawaited(_refreshArea(pos.latitude, pos.longitude));
+      unawaited(refreshArea(pos.latitude, pos.longitude));
     }
     _updateRoute(pos, now);
+    _watchArrived(pos, now);
+  }
+
+  /// T276: 도착을 말한 뒤 목적지에서 다시 멀어지면 쪽을 한 번 더 말한다(최대 3번).
+  void _watchArrived(Position pos, DateTime now) {
+    final nav = _arrivedNav, fb = _feedback;
+    if (nav == null || fb == null) return;
+    final m = nav.geo.pts.last
+        .distanceTo(nav.geo.frame.toXY(pos.latitude, pos.longitude));
+    final say = _arrivedWatch.update(m, pos.accuracy, now);
+    if (_arrivedWatch.done) {
+      _arrivedNav = null;
+      _stopCompass();
+      return;
+    }
+    // 쪽을 모르면 "목적지 근처"만 되풀이하게 되므로 말하지 않는다.
+    if (!say || fb.onCrosswalk || _pickHeading().src != 'compass') return;
+    _arrivedWatch.noteSaid(now);
+    final msg = _arrivedNow(nav, fb);
+    EventLog.instance.log('walk.turn',
+        {'text': msg, 'hsrc': 'compass', 'why': 'arrived_away'});
+    fb.announceTurn(
+        msg,
+        () => identical(nav, _arrivedNav) && !fb.onCrosswalk
+            ? _arrivedNow(nav, fb)
+            : null,
+        ({required again}) {});
+    unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
   }
 
   void _updateRoute(Position pos, DateTime now) {
@@ -319,50 +405,142 @@ class WalkInfoService {
     if (nav == null || fb == null) return;
     final fix = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude));
     _logPos(fix, pos, _pickHeading(), now);
-    if (!_announceGuide(nav, fb, fix.s, now)) {
+    nav.noteBack(fix.s, fix.d);
+    final guided = _announceGuide(nav, fb, fix.s, now);
+    if (nav.arrived) return;
+    // 기다리는 꺾기 안내가 있으면 쉰다(announceTurn은 앞의 것을 대신한다).
+    if (_leaving.update(fix, pos.accuracy, now,
+        back: _backRel(nav, pos),
+        hold: guided || fb.onCrosswalk || _rerouting || nav.asking != null)) {
+      _announceLeaving(nav, fb);
+    } else if (!guided) {
       _checkHeading(nav, fix.s, now, walking: pos.speed >= 0.5);
-    } else if (nav.arrived) {
-      return;
     }
+    final heading = _pickHeading().heading;
+    final headingOff = heading != null &&
+        pos.speed >= 0.5 &&
+        angleDiff(nav.targetBearing(fix.s), heading).abs() > HeadingCheck.offDeg;
     if (!fb.onCrosswalk &&
         !_rerouting &&
-        _offRoute.update(fix.d, pos.accuracy, now)) {
-      _offRoute.reset();
+        _offRoute.update(fix.d, pos.accuracy, now, headingOff: headingOff)) {
       final dest = _dest;
+      // T254: 30초 제한에 걸리면 판정을 지우지 않는다 — 풀리는 다음 위치에서 바로 다시 찾게.
       if (dest != null && _limiter.tryAcquire(now)) {
+        _offRoute.reset();
+        _leaving.reset();
         EventLog.instance.log('walk.offroute', {'n': _limiter.count});
         unawaited(fb.announceRoute(offRouteMessage(fb.language)));
+        unawaited(fb.vibrateUrgency(Urgency.route, 'nav'));
         unawaited(_reroute(dest));
       }
     }
     _publish();
   }
 
-  /// 진행 거리 [s]에서 말할 안내가 있으면 말하고 true. 목적지 근처면 경로도 끝낸다.
-  bool _announceGuide(NavGuide nav, FeedbackService fb, double s, DateTime now,
-      {bool pre = true}) {
+  /// T265: 몸 기준 돌아갈 방향(도, 오른쪽 +). 나침반을 못 믿으면 null.
+  double? _backRel(NavGuide nav, Position pos) {
     final h = _pickHeading();
+    if (h.src != 'compass') return null;
+    return angleDiff(
+        nav.geo.bearingBack(nav.geo.frame.toXY(pos.latitude, pos.longitude)),
+        h.heading!);
+  }
+
+  /// T265: 말하기 직전에 지금 몸 방향으로 숫자를 다시 정한다. 그사이 길 쪽으로 돌았으면 버린다.
+  /// [minDeg]: 돌아갈 쪽이 이보다 덜 어긋나면 이미 돌아가는 중이라 말하지 않는다.
+  void _announceLeaving(NavGuide nav, FeedbackService fb,
+      {double minDeg = LeavingDetector.awayDeg}) {
+    String? text() {
+      final pos = _last;
+      if (!identical(nav, _nav) || pos == null || fb.onCrosswalk) return null;
+      final back = _backRel(nav, pos);
+      return back == null || back.abs() < minDeg
+          ? null
+          : leavingMessage(clockOf(back), fb.language);
+    }
+
+    final msg = text();
+    if (msg == null) return;
+    EventLog.instance.log('walk.leave', {'text': msg});
+    nav.noteLeft();
+    fb.announceTurn(msg, text, ({required again}) {});
+    unawaited(fb.vibrateUrgency(Urgency.route, 'nav'));
+  }
+
+  /// 진행 거리 [s]에서 말할 안내가 있으면 말하고 true. 목적지 근처면 다 말한 뒤 경로를 끝낸다.
+  /// [afterCrossing]: 횡단이 끝난 순간이면 true([_onLeftCrosswalk]).
+  bool _announceGuide(NavGuide nav, FeedbackService fb, double s, DateTime now,
+      {bool afterCrossing = false}) {
+    final h = _pickHeading();
+    final pos = _last;
     final askedBefore = nav.asking;
     final msg = nav.message(s, fb.language,
         onCrosswalk: fb.onCrosswalk,
         heading: h.src == 'compass' ? h.heading : null,
-        pre: pre);
+        afterCrossing: afterCrossing,
+        crossed: afterCrossing && fb.justCrossed,
+        atKerb: fb.atKerb && _kerbReady && fb.crosswalkInFront(now),
+        toEnd: pos == null
+            ? null
+            : nav.geo.pts.last.distanceTo(
+                nav.geo.frame.toXY(pos.latitude, pos.longitude)));
     if (msg == null) return false;
     // 기록에는 위치를 남기지 않는다(docs/EventLog.md).
-    EventLog.instance.log('walk.turn', {'text': msg, 'hsrc': h.src});
+    EventLog.instance.log('walk.turn', {
+      'text': msg,
+      'hsrc': h.src,
+      if (afterCrossing) 'why': 'left_cw',
+    });
     final at = nav.asking;
     if (nav.arrived) {
-      unawaited(fb.announceRoute(msg));
+      // T266: 끊기거나 밀리면 다시 말한다. 전에는 요청하자마자 경로를 끝내, 못 들으면
+      // 그대로 지나쳤다(게임 12/30 voice3_A2 0.2초, B3 0.5초에 끊김).
+      fb.announceTurn(msg, () {
+        if (!identical(nav, _nav)) return null;
+        if (!fb.onCrosswalk) return _arrivedNow(nav, fb);
+        nav.arrived = false; // 다 건너면 다시 정한다.
+        return null;
+      }, ({required again}) {
+        if (again) {
+          nav.arrived = false;
+        } else if (identical(nav, _nav)) {
+          stopRoute();
+          _arrivedNav = nav;
+          _arrivedWatch = ArrivedWatch(DateTime.now());
+          _startCompass();
+        }
+      }, skipGap: afterCrossing, retries: 5);
       unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
-      stopRoute();
     } else if (at != null && at != askedBefore) {
       fb.announceTurn(msg, () => _turnNow(nav, fb, at, msg, now),
-          ({required again}) => nav.finishAt(at, again: again));
+          ({required again}) => nav.finishAt(at, again: again),
+          skipGap: afterCrossing);
       unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
     } else {
-      unawaited(fb.announceRoute(msg));
+      // T281: 평소 예고도 끊기면 지금 거리로 다시 말한다. 전에는 "차도 주의"에 끊긴 뒤 다시
+      // 말하지 않아 횡단보도를 그냥 지나쳤다(게임 12/31 recs602~604에서 끊김 4번, 다시 말함 0번).
+      final i = nav.lastPre!;
+      fb.announceTurn(msg, () => _preNow(nav, fb, i), ({required again}) {
+        if (again) nav.redoPre(i);
+      }, skipGap: afterCrossing, mustSay: afterCrossing);
     }
     return true;
+  }
+
+  /// T267: 도착 말. 목적지가 GPS 오차보다 충분히 멀고 나침반을 믿을 수 있으면 쪽도 말한다.
+  String _arrivedNow(NavGuide nav, FeedbackService fb) {
+    final pos = _last, h = _pickHeading();
+    int? clock;
+    if (pos != null && h.src == 'compass') {
+      final me = nav.geo.frame.toXY(pos.latitude, pos.longitude);
+      final to = nav.geo.pts.last;
+      if (me.distanceTo(to) >= pos.accuracy * kArriveDirAcc) {
+        clock = clockOf(angleDiff(
+            math.atan2(to.x - me.x, to.y - me.y) * 180 / math.pi,
+            h.heading!));
+      }
+    }
+    return arrivedMessage(fb.language, clock: clock);
   }
 
   /// T241: 꺾기 안내 [i]를 말하기 직전에 부른다 — 지금 말할 문장, 더는 맞지 않으면 null.
@@ -370,8 +548,11 @@ class WalkInfoService {
       DateTime askedAt) {
     final pos = _last;
     if (!identical(nav, _nav) || pos == null) return null;
-    if (fb.onCrosswalk) {
-      nav.finishAt(i, again: true); // 다 건너면 [_onLeftCrosswalk]가 다시 정한다.
+    if (fb.onCrosswalk ||
+        isCrosswalkType(nav.geo.guides[i].turnType) &&
+            !(_kerbReady && fb.crosswalkInFront(DateTime.now()))) {
+      // 다 건너면 [_onLeftCrosswalk], 몸을 다 돌리면 [onHeading]이 다시 정한다.
+      nav.finishAt(i, again: true);
       return null;
     }
     final now = DateTime.now();
@@ -387,20 +568,54 @@ class WalkInfoService {
       nav.finishAt(i);
     } else {
       _headingCheck.noteTurn(now);
+      _leaving.noteDirection();
     }
     return text;
   }
 
+  /// T257: [_turnNow]의 예고용 — 횡단 직후의 예고 [i]를 지금 거리로.
+  String? _preNow(NavGuide nav, FeedbackService fb, int i) {
+    final pos = _last;
+    if (!identical(nav, _nav) || pos == null) return null;
+    if (fb.onCrosswalk) {
+      nav.redoPre(i);
+      return null;
+    }
+    // T279: 방향을 안 넘겨 '왼쪽·오른쪽'이 빠졌다(게임 12/31 recr4 "10미터 앞 왼쪽 횡단보도").
+    final h = _pickHeading();
+    return nav.preNow(
+        i,
+        nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude)).s,
+        fb.language,
+        heading: h.src == 'compass' ? h.heading : null);
+  }
+
   /// T239: 횡단 중이라 막힌 안내를 횡단이 끝나는 순간 마지막 위치로 다시 정한다. 위치는
   /// 3m 움직여야 와서, 모퉁이에 서 있으면 안내가 끝내 안 나왔다(시뮬 12/23 auto_m1_9).
-  /// 예고는 내지 않는다: 조금 전 위치로 낸 예고가 대기 칸을 차지해, 바로 뒤의 지점
-  /// 안내가 slot_full로 버려졌다(auto_m3_5 s1047).
-  void _onLeftCrosswalk() {
+  /// T257: 예고도 낸다 — 12/26 17:28:32에 꺾는 곳이 24m 앞이라 "건넜습니다" 뒤 11초
+  /// 동안 아무 말이 없었다. 예고도 대기 칸을 쓰지 않는 길([FeedbackService.announceTurn])로
+  /// 내므로, 뒤따르는 지점 안내를 막지 않고 자리를 내준다(T239에서 뺀 까닭이 없어짐).
+  void _onLeftCrosswalk() => _announceHere(afterCrossing: true);
+
+  /// T261: 카메라가 연석에 닿은 것을 본 순간. 서 있으면 새 위치가 안 오므로 마지막 위치로
+  /// 건너는 방향을 정한다.
+  void _onApproach() => _announceHere();
+
+  void _announceHere({bool afterCrossing = false}) {
     final nav = _nav, fb = _feedback, pos = _last;
     if (nav == null || fb == null || pos == null) return;
     final s = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude)).s;
-    if (_announceGuide(nav, fb, s, DateTime.now(), pre: false)) _publish();
+    if (_announceGuide(nav, fb, s, DateTime.now(),
+        afterCrossing: afterCrossing)) {
+      _publish();
+    }
   }
+
+  /// T263: 건너는 방향을 말해도 될 만큼 몸 방향이 자리 잡았는가. 티맵의 "왼쪽"은 이미 돌아선
+  /// 사람에게 틀린 말이라, 나침반이 흔들리면 말하지 않고 [onHeading]에서 다시 본다.
+  bool get _kerbReady =>
+      _compass.length >= 10 &&
+      (circularStats(_compass)?.spread ?? double.infinity) <= kKerbMaxSpreadDeg;
 
   /// T230: 나침반이 안정적이면 나침반, 아니면 GPS 진행 방향.
   ({double? heading, String src}) _pickHeading() {
@@ -415,28 +630,57 @@ class WalkInfoService {
     final fb = _feedback;
     if (fb == null) return;
     final h = _pickHeading();
+    final pos = _last;
     final msg = _headingCheck.update(now,
         heading: h.src == 'compass' ? h.heading : null,
         target: nav.targetBearing(s),
         walking: walking,
-        hold: fb.onCrosswalk || nav.turnPending(s),
+        // T284: 횡단보도 앞에서 신호를 기다리는 동안은 쉰다.
+        standing: !walking && !fb.atKerb,
+        course: pos != null && pos.speed >= 0.7 && pos.heading >= 0
+            ? pos.heading
+            : null,
+        hold: fb.onCrosswalk || nav.turnPending(s) || _leaving.saidRecently(now),
         lang: fb.language);
     if (msg == null) return;
+    if (msg != headingOkMessage(fb.language)) {
+      _leaving.noteDirection();
+      // T267(사용자 승인 2026-12-30): 길에서 먼 사람에게 길이 뻗은 쪽을 말하면 더 멀어진다
+      // (게임 12/30 voice3_A1: 14m → 30m). 돌아갈 쪽을 말한다.
+      final d = pos == null
+          ? 0.0
+          : nav.geo
+              .locate(nav.geo.frame.toXY(pos.latitude, pos.longitude))
+              .d;
+      if (pos != null && d > LeavingDetector.minM && d > pos.accuracy) {
+        _leaving.noteSaid(now);
+        _announceLeaving(nav, fb, minDeg: HeadingCheck.offDeg);
+        return;
+      }
+    }
     EventLog.instance.log('walk.heading', {'text': msg});
     unawaited(fb.announceRoute(msg));
     unawaited(fb.vibrateUrgency(
-        msg == headingOkMessage(fb.language) ? Urgency.info : Urgency.warn,
+        msg == headingOkMessage(fb.language) ? Urgency.info : Urgency.route,
         'nav'));
   }
 
   /// T230: 안내가 안 나온 까닭을 나중에 볼 수 있게 5초마다 진행 상태(좌표 없음).
   void _logPos(RouteFix fix, Position pos,
-      ({double? heading, String src}) h, DateTime now) {
+      ({double? heading, String src}) h, DateTime now,
+      {String? why}) {
     final last = _posLogAt;
-    if (last != null && now.difference(last).inSeconds < 5) return;
-    _posLogAt = now;
+    if (why == null) {
+      if (last != null && now.difference(last).inSeconds < 5) return;
+      _posLogAt = now;
+    }
     final nav = _nav;
     final turn = nav?.nextTurn(fix.s);
+    final target = nav?.targetBearing(fix.s);
+    final comp = circularStats(_compass);
+    final fixAt = _lastAt;
+    final rival = nav?.geo.rival(
+        nav.geo.frame.toXY(pos.latitude, pos.longitude), fix, pos.accuracy);
     EventLog.instance.log('walk.pos', {
       's': fix.s.round(),
       'd': fix.d.round(),
@@ -446,6 +690,16 @@ class WalkInfoService {
       'hsrc': h.src,
       if (turn != null) 'next': (turn.s - fix.s).round(),
       if (turn != null) 'type': turn.turnType,
+      // T257: 위치·나침반 오차를 나중에 재려고. 판정에는 쓰지 않는다.
+      if (why != null) 'why': why,
+      if (fixAt != null) 'age': now.difference(fixAt).inMilliseconds,
+      if (target != null && comp != null)
+        'rel': angleDiff(target, comp.mean).round(),
+      if (comp != null) 'sp': comp.spread.round(),
+      if (target != null && pos.speed >= 0.7)
+        'grel': angleDiff(target, pos.heading).round(),
+      if (rival != null) 's2': rival.s.round(),
+      if (rival != null) 'd2': rival.d.round(),
     });
   }
 
@@ -467,6 +721,12 @@ class WalkInfoService {
     final heading = _pickHeading().heading;
     final me = nav.geo.frame.toXY(pos.latitude, pos.longitude);
     final fix = nav.geo.locate(me);
+    // T257: 횡단이 시작·끝난 순간 앱이 생각한 자리(판정에는 쓰지 않는다).
+    final onCw = _feedback?.onCrosswalk ?? false;
+    if (onCw != _wasOnCw) {
+      _wasOnCw = onCw;
+      _logPos(fix, pos, _pickHeading(), now, why: onCw ? 'cw_on' : 'cw_off');
+    }
     final turn = nav.nextTurn(fix.s);
     final ahead = turn == null ? null : math.max(0.0, turn.s - fix.s);
     final lang = _feedback?.language ?? AppLanguage.ko;
@@ -506,16 +766,17 @@ class WalkInfoService {
       return null;
     }
     final hit = nearestWithin(
-            _std, pos.latitude, pos.longitude, kCrosswalkInfoRadiusM) ??
+            _std ?? const [], pos.latitude, pos.longitude, kCrosswalkInfoRadiusM) ??
         nearestWithin(
-            _signlamp, pos.latitude, pos.longitude, kCrosswalkInfoRadiusM);
+            _signlamp ?? const [], pos.latitude, pos.longitude, kCrosswalkInfoRadiusM);
     if (hit == null) return null;
     final msg = WalkStrings(lang).info(hit);
     EventLog.instance.log('walk.info', {'src': hit.src, 'text': msg});
     return msg;
   }
 
-  Future<void> _refreshArea(double lat, double lon) async {
+  @visibleForTesting
+  Future<void> refreshArea(double lat, double lon) async {
     try {
       final geo = await _getJson(
           Uri.https('apis.openapi.sk.com', '/tmap/geo/reversegeocoding', {
@@ -530,17 +791,45 @@ class WalkInfoService {
       final city = (a['city_do'] ?? '').toString();
       final gu = (a['gu_gun'] ?? '').toString();
       final area = '$city|$gu';
-      if (area == _area || gu.isEmpty) return;
-      _area = area;
-      EventLog.instance.log('walk.area', {'area': area});
-      _std = await _fetchStd(city, gu);
-      _signlamp =
-          city == '경기도' && kGgKey.isNotEmpty ? await _fetchSignlamp(gu) : const [];
+      if (gu.isEmpty) return;
+      if (area != _area) {
+        _area = area;
+        _std = null;
+        _signlamp = null;
+        EventLog.instance.log('walk.area', {'area': area});
+      }
+      if (_std != null && _signlamp != null) return;
+      // T249: 한쪽이 실패해도 다른 쪽은 받는다 — 11/24~12/24 기록에서 표준데이터가 매번
+      // HTTP 500이라 경기도 자료를 요청조차 못 했다.
+      // T254: 못 받은 쪽만 1분 뒤 다시 받는다 — 12/26에 표준데이터가 0건으로 성공하자
+      // HTTP 500이던 경기도 자료를 다시 받지 않았다.
+      final std = _std ?? await _tryFetch('std', () => _fetchStd(city, gu));
+      final signlamp = _signlamp ??
+          (city == '경기도' && kGgKey.isNotEmpty
+              ? await _tryFetch('signlamp', () => _fetchSignlamp(gu))
+              : const <CrosswalkInfo>[]);
+      if (area != _area) return; // 받는 사이 다른 지역으로 넘어갔다.
+      _std = std;
+      _signlamp = signlamp;
       EventLog.instance.log('walk.data',
-          {'area': area, 'std': _std.length, 'signlamp': _signlamp.length});
+          {'area': area, 'std': std?.length, 'signlamp': signlamp?.length});
     } catch (e) {
-      _area = null;
       EventLog.instance.log('walk.error', {'where': 'area', 'e': '${e.runtimeType}'});
+    }
+  }
+
+  /// 실패하면 기록하고 null. 상태 코드(`HTTP 500`)를 남기되, 주소(키)가 붙는 toString은
+  /// 쓰지 않는다.
+  Future<List<CrosswalkInfo>?> _tryFetch(
+      String where, Future<List<CrosswalkInfo>> Function() fetch) async {
+    try {
+      return await fetch();
+    } catch (e) {
+      EventLog.instance.log('walk.error', {
+        'where': where,
+        'e': e is HttpException ? e.message : '${e.runtimeType}',
+      });
+      return null;
     }
   }
 
@@ -596,37 +885,60 @@ class WalkInfoService {
   }
 
   /// T205: 목적지 검색 — 티맵 POI 최대 [kPlaceCount]곳을 현재 위치에서 거리와 함께
-  /// [orderPlaces] 순서로. 실패하면 이유(`not_running`/`no_position`/`no_place`/`network`).
+  /// [orderPlaces] 순서로. T254: [kPlaceRadiusKm] 안을 거리순으로 먼저 찾고, 이름 맞는 곳이
+  /// 없을 때만 전국을 정확도순으로 한 번 더 찾는다. 실패하면 이유(`not_running`/`no_position`/`no_place`/`network`).
   Future<({List<Place> places, String? why})> searchPlaces(String keyword) async {
     final pos = _last;
     if (!running) return (places: const <Place>[], why: 'not_running');
     if (pos == null) return (places: const <Place>[], why: 'no_position');
     try {
-      final poi = await _getJson(
-          Uri.https('apis.openapi.sk.com', '/tmap/pois', {
-            'version': '1',
-            'searchKeyword': keyword,
-            'count': '$kPlaceCount',
-            'resCoordType': 'WGS84GEO',
-            'reqCoordType': 'WGS84GEO',
-          }),
-          headers: {'appKey': kTmapKey});
-      final pois = poi['searchPoiInfo']?['pois']?['poi'] as List? ?? const [];
-      final out = <Place>[];
-      for (final p in pois) {
-        final m = p as Map;
-        final lat = _num(m['frontLat']), lon = _num(m['frontLon']);
-        if (lat == null || lon == null) continue;
-        out.add(Place('${m['name']}', lat, lon,
-            distanceM(pos.latitude, pos.longitude, lat, lon)));
+      var near = const <Place>[];
+      try {
+        near = await _fetchPois(pos, keyword, {
+          'count': '50',
+          'searchtypCd': 'R',
+          'radius': '$kPlaceRadiusKm',
+          'centerLon': '${pos.longitude}',
+          'centerLat': '${pos.latitude}',
+        });
+      } on HttpException catch (e) {
+        // 결과가 없을 때의 응답은 문서에 없다(204 추정) — 전국 검색으로 넘어간다.
+        EventLog.instance.log('walk.error', {'where': 'poi_near', 'e': e.message});
       }
+      final wide = near.any((p) => nameMatches(p, keyword))
+          ? const <Place>[]
+          : await _fetchPois(pos, keyword, {'count': '$kPlaceCount'});
+      final out = orderPlaces(near, wide, keyword);
       EventLog.instance.log('walk.search', {'n': out.length});
       if (out.isEmpty) return (places: const <Place>[], why: 'no_place');
-      return (places: orderPlaces(out), why: null);
+      return (places: out, why: null);
     } catch (e) {
       EventLog.instance.log('walk.error', {'where': 'poi', 'e': '${e.runtimeType}'});
       return (places: const <Place>[], why: 'network');
     }
+  }
+
+  Future<List<Place>> _fetchPois(
+      Position pos, String keyword, Map<String, String> query) async {
+    final poi = await _getJson(
+        Uri.https('apis.openapi.sk.com', '/tmap/pois', {
+          'version': '1',
+          'searchKeyword': keyword,
+          'resCoordType': 'WGS84GEO',
+          'reqCoordType': 'WGS84GEO',
+          ...query,
+        }),
+        headers: {'appKey': kTmapKey});
+    final pois = poi['searchPoiInfo']?['pois']?['poi'] as List? ?? const [];
+    final out = <Place>[];
+    for (final p in pois) {
+      final m = p as Map;
+      final lat = _num(m['frontLat']), lon = _num(m['frontLon']);
+      if (lat == null || lon == null) continue;
+      out.add(Place('${m['name']}', lat, lon,
+          distanceM(pos.latitude, pos.longitude, lat, lon)));
+    }
+    return out;
   }
 
   /// 고른 [place]까지 경로 안내를 시작한다. 성공하면 null, 실패하면 이유.
@@ -662,7 +974,9 @@ class WalkInfoService {
       if (g.pts.length < 2) return 'network';
       _dest = dest;
       _nav = NavGuide(g);
+      _arrivedNav = null;
       _offRoute.reset();
+      _leaving.reset();
       EventLog.instance.log('walk.route_start', {
         'dest': dest.name,
         'm': g.length.round(),
@@ -680,6 +994,7 @@ class WalkInfoService {
   void stopRoute() {
     _routeGen++;
     _nav = null;
+    _arrivedNav = null;
     _dest = null;
     _heading = null;
     _stopCompass();
@@ -705,17 +1020,72 @@ class WalkInfoService {
       if (g == null) return;
       final h = compassHeading(g, [e.x, e.y, e.z]);
       if (h == null) return;
-      _compass.add(h);
-      if (_compass.length > 10) _compass.removeAt(0);
-      // 방향 확인도 그리기와 같은 초당 5번까지.
-      if (!_publish(force: false)) return;
-      final nav = _nav;
-      final pos = _last;
-      if (nav != null && pos != null) {
-        final s = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude)).s;
-        _checkHeading(nav, s, DateTime.now(), walking: pos.speed >= 0.5);
-      }
+      onHeading(h);
     }, onError: (Object _) {});
+  }
+
+  /// 나침반 표본 하나.
+  @visibleForTesting
+  void onHeading(double h) {
+    onCompass?.call(h);
+    _compass.add(h);
+    if (_compass.length > 10) _compass.removeAt(0);
+    // 방향 확인도 그리기와 같은 초당 5번까지.
+    if (!_publish(force: false)) return;
+    final nav = _nav;
+    final pos = _last;
+    final fb = _feedback;
+    if (nav == null || pos == null || nav.arrived) return;
+    final now = DateTime.now();
+    final s = nav.geo.locate(nav.geo.frame.toXY(pos.latitude, pos.longitude)).s;
+    // T263: 연석에 서서 몸을 다 돌린 순간.
+    if (fb != null && fb.atKerb && _kerbReady && _announceGuide(nav, fb, s, now)) {
+      return;
+    }
+    if (fb != null && _announceSide(nav, fb, now, s)) return;
+    _checkHeading(nav, s, now, walking: pos.speed >= 0.5);
+  }
+
+  DateTime? _sideAt;
+
+  /// T278: 연석에 서 있는데 횡단보도가 옆에만 보이면 그쪽을 말한다(기존 문장, 15초 간격).
+  /// 카메라로 본 것이라 GPS 오차와 상관없다. 실제 12/27에서는 두 번 해당했고 둘 다 맞았다.
+  /// T282: 분류기 판정과 상관없이(횡단보도 위만 빼고) 경로 횡단보도가 12m 안이면 화면 전체로 본 쪽을
+  /// 말한다(게임 12/31 recm602·604: 2~3m 옆에 두고 60초 말이 없었음).
+  bool _announceSide(
+      NavGuide nav, FeedbackService fb, DateTime now, double s) {
+    int side() {
+      final t = DateTime.now();
+      final m = fb.motionAt(t);
+      if (m == null || m >= CrossingStartGate.minMotion) return 0;
+      final close = fb.atKerb ? fb.crosswalkSide(t) : 0;
+      if (close != 0) return close;
+      return !fb.onCrosswalk && nav.crosswalkNear(s)
+          ? fb.farCrosswalkSide(t)
+          : 0;
+    }
+
+    final at = _sideAt;
+    if (side() == 0 ||
+        nav.asking != null ||
+        at != null && now.difference(at) < const Duration(seconds: 15)) {
+      return false;
+    }
+    _sideAt = now;
+    String? text() {
+      final d = side();
+      return d == 0 || !identical(nav, _nav)
+          ? null
+          : turnAtMessage(d < 0 ? 212 : 213, fb.language);
+    }
+
+    final msg = text()!;
+    EventLog.instance.log('walk.turn', {'text': msg, 'hsrc': 'cam', 'why': 'side'});
+    fb.announceTurn(msg, text, ({required again}) {
+      if (again) _sideAt = null;
+    });
+    unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
+    return true;
   }
 
   void _stopCompass() {

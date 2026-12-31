@@ -73,7 +73,8 @@ class SurfaceFeatures {
       {this.left = const SurfaceRegion(),
       this.front = const SurfaceRegion(),
       this.right = const SurfaceRegion(),
-      this.crosswalkAll = 0});
+      this.crosswalkAll = 0,
+      this.crosswalkX = 0.5});
 
   final SurfaceRegion left;
   final SurfaceRegion front;
@@ -82,6 +83,9 @@ class SurfaceFeatures {
   /// T125: **화면 전체**(위 절반 포함)의 횡단보도 픽셀 비율 — 노면 횡단보도 확인
   /// (`CrosswalkSurfaceGate`)과 기록에 쓴다. 학습 사진 분석(`surface_cw.csv` cw_all)과 같은 정의.
   final double crosswalkAll;
+
+  /// T282: 화면 전체 횡단보도 픽셀의 가로 평균(0 왼쪽 끝 ~ 1 오른쪽 끝, 없으면 0.5).
+  final double crosswalkX;
 
   /// 모델 출력 로짓 `[클래스][세로][가로]`(배치 차원 제거)에서 아래 절반을 argmax해
   /// 세 칸의 비율을 낸다. 크기는 리스트 길이에서 읽는다. T125: 위 절반도 argmax해
@@ -93,6 +97,7 @@ class SurfaceFeatures {
     final counts = List.generate(3, (_) => List<int>.filled(SurfaceClass.count, 0));
     final totals = List<int>.filled(3, 0);
     var crosswalkPixels = 0;
+    var crosswalkXs = 0;
     for (var y = 0; y < h; y++) {
       final bottom = y >= h ~/ 2;
       final rows = [for (var c = 0; c < nCls; c++) (logits[c] as List)[y] as List];
@@ -106,7 +111,10 @@ class SurfaceFeatures {
             best = c;
           }
         }
-        if (best == SurfaceClass.crosswalk) crosswalkPixels++;
+        if (best == SurfaceClass.crosswalk) {
+          crosswalkPixels++;
+          crosswalkXs += x;
+        }
         if (!bottom) continue;
         final region = x < w ~/ 3 ? 0 : (x < 2 * w ~/ 3 ? 1 : 2);
         if (best < SurfaceClass.count) counts[region][best]++;
@@ -131,7 +139,8 @@ class SurfaceFeatures {
         left: r(0),
         front: r(1),
         right: r(2),
-        crosswalkAll: h * w == 0 ? 0 : crosswalkPixels / (h * w));
+        crosswalkAll: h * w == 0 ? 0 : crosswalkPixels / (h * w),
+        crosswalkX: crosswalkPixels == 0 ? 0.5 : crosswalkXs / crosswalkPixels / w);
   }
 }
 

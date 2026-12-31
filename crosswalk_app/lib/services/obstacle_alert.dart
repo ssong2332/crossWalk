@@ -5,16 +5,17 @@ import 'vehicle_approach.dart';
 /// T233(사용자 결정 2026-12-12): 검출 상자로 **가까운 장애물만** 진동으로 알린다.
 /// 플러그인에 의존하지 않는 순수 로직이라 단위 테스트로 판정을 고정한다.
 /// 사용자 결정 2026-12-24: AGPL-3.0인 yolo11n 10종 모델을 뺐다. 상자는 차량 모델
-/// (YOLOX-tiny, `vehicle_detector.dart`)에서 오고([obstacleBoxesOf]) 지금은 **사람만**
-/// 알린다. 볼라드는 새 모델이 나올 때까지 나오지 않는다(판정 코드는 그대로 둔다).
+/// (YOLOX-tiny, `vehicle_detector.dart`)에서 온다([obstacleBoxesOf]).
+/// T251(2026-12-25): 볼라드·라바콘·차선규제봉·돌 등을 한 종류 "낮은 장애물"([obsLow])로 찾는
+/// 머리를 그 모델에 붙여 다시 알린다.
 
-/// 장애물 종류 순서(뺀 모델의 출력 순서를 이름표로 계속 쓴다).
+/// 장애물 종류 순서(뺀 모델의 출력 순서를 이름표로 계속 쓴다. 볼라드 자리는 T251부터 낮은 장애물).
 const obstacleClassNames = [
-  'kickboard', 'bollard', 'cone', 'car', 'person', //
+  'kickboard', 'obstacle', 'cone', 'car', 'person', //
   'bicycle', 'motorcycle', 'pole', 'sign', 'other',
 ];
 const obsKickboard = 0;
-const obsBollard = 1;
+const obsLow = 1;
 const obsCone = 2;
 const obsCar = 3;
 const obsPerson = 4;
@@ -49,7 +50,8 @@ double obstacleIoU(ObstacleBox a, ObstacleBox b) {
 
 /// 사용자 추가 요청(2026-12-12): 시험할 때 화면에 그리는 종류와 점수 기준(개발용 표시).
 /// 아래 근거 수치는 뺀 yolo11n 모델의 것이다 — YOLOX로는 다시 재지 않았다(2026-12-24).
-/// 킥보드·콘·볼라드는 YOLOX에 없는 종류라 지금은 나오지 않는다.
+/// 킥보드·콘은 따로 나오지 않는다. 낮은 장애물은 0.5부터 그리고 [ObstacleAlerter.lowScore]부터
+/// 진동한다 — 녹화에서 기준을 다시 잡을 수 있게.
 /// 차·사람·볼라드 0.5 = 경고 기준과 같음(1회차 검증 정밀도 볼라드 1.00·사람 0.91, 차 0.70 —
 /// `train/obstacle_t230/eval_r1_last.json` conf0.5, 앱과 같은 416 정사각 입력으로 다시 재도 같음).
 /// 킥보드 0.25 = ultralytics predict 기본값. 검증 사진 66장에서 킥보드 점수가 0.011을 넘은 적이
@@ -57,7 +59,7 @@ double obstacleIoU(ObstacleBox a, ObstacleBox b) {
 const obstacleDrawScore = {
   obsCar: 0.5,
   obsPerson: 0.5,
-  obsBollard: 0.5,
+  obsLow: 0.5,
   obsKickboard: 0.25,
   // T234(12/13 실기기 "자전거·오토바이·라바콘이 안 보인다"): 모델은 잡는데 안 그렸다 — 시험
   // 사진 672장에 1회차 모델을 다시 돌리면 오토바이 54장·자전거 48장·콘 10장에서 잡힘
@@ -69,8 +71,8 @@ const obstacleDrawScore = {
 };
 
 /// 차량 모델(COCO80)의 상자를 장애물 상자로 바꾼다. [obstacleDrawScore] 미만은 버린다.
-List<ObstacleBox> obstacleBoxesOf(
-    List<VehicleBox> vehicles, List<VehicleBox> people) {
+List<ObstacleBox> obstacleBoxesOf(List<VehicleBox> vehicles,
+    List<VehicleBox> people, List<VehicleBox> obstacles) {
   final out = <ObstacleBox>[];
   void add(int cls, VehicleBox b) {
     if (b.score < obstacleDrawScore[cls]!) return;
@@ -79,6 +81,9 @@ List<ObstacleBox> obstacleBoxesOf(
 
   for (final p in people) {
     add(obsPerson, p);
+  }
+  for (final o in obstacles) {
+    add(obsLow, o);
   }
   for (final v in vehicles) {
     final kind = v.kind;
@@ -103,13 +108,55 @@ class ObstacleAlert {
   final double score;
 }
 
+/// 폰 좌표(오른쪽 x, 위 y, 화면 쪽 z)로 본 하늘 방향. 길이 1.
+typedef PhoneUp = ({double x, double y, double z});
+
+/// T252(사용자 결정 2026-12-24): 상자가 바닥에 닿은 곳이 내가 걷는 앞길에서 옆으로 몇 m 떨어졌나.
+/// 가장 가까운 가장자리까지이고(왼쪽 -, 오른쪽 +), 앞길 가운데에 걸치면 0. 폰을 눕혔거나 바닥이
+/// 아닌 곳이면 null(모름). 폰이 향한 쪽으로 걷는다고 본다.
+double? sideOffsetM(ObstacleBox b, PhoneUp up, {double aspect = 2 / 3}) {
+  // 카메라 높이 1.3m, 4:3 짧은 변 화각 51도에서 긴 변을 그대로 쓴다고 본다(둘 다 가정값).
+  const cameraHeight = 1.3, tanLong = 0.636;
+  if (up.z.abs() > 0.9) return null;
+  // 몸 앞 = 카메라가 보는 쪽(-z)에서 위 성분을 뺀 것, 오른쪽 = 앞 x 위.
+  final m = math.sqrt(1 - up.z * up.z);
+  final fx = up.x * up.z / m, fy = up.y * up.z / m, fz = (up.z * up.z - 1) / m;
+  final rx = fy * up.z - fz * up.y, ry = fz * up.x - fx * up.z;
+  final rz = fx * up.y - fy * up.x;
+  double? at(double x) {
+    final u = (x - 0.5) * 2 * tanLong * aspect;
+    final v = (0.5 - b.y1) * 2 * tanLong;
+    final down = up.z - u * up.x - v * up.y;
+    if (down < 0.05) return null;
+    return cameraHeight * (u * rx + v * ry - rz) / down;
+  }
+
+  final l = at(b.x0), r = at(b.x1);
+  if (l == null || r == null) return null;
+  if (l <= 0 && r >= 0) return 0;
+  return l > 0 ? l : r;
+}
+
 class ObstacleAlerter {
+  /// T252: 앞길에서 옆으로 이만큼 넘게 떨어졌으면 걸리지 않는다고 보고 알리지 않는다. 몸 폭의
+  /// 절반 0.25m + 여유 0.1m. 사용자가 표시한 가까운 장애물 62개 중 16개가 옆(폰 숙임 20도일 때,
+  /// 10~30도면 10~24개). 추정값 — 실기기로 조정.
+  static const pathHalfWidthM = 0.35;
+
+  /// 직전 [pick]에서 옆이라 알리지 않은 것(기록용, 같은 쪽 4초에 한 번). 없으면 null.
+  ({ObstacleAlert alert, double offM})? passed;
+
   /// 경고 종류(사용자 결정 2026-12-12). 차는 T232 차량 접근 경고가 맡는다.
-  static const alertClasses = {obsBollard, obsPerson};
+  static const alertClasses = {obsLow, obsPerson};
 
   /// 1회차 검증(`eval_r1_last.json` conf0.5): 정밀도 볼라드 1.00(11/11)·사람 0.91(10/11).
   /// 0.4로 내리면 볼라드 0.92·사람 0.92, 0.6은 재현율만 줄어 0.5에서 시작한다.
   static const alertScore = 0.5;
+
+  /// T251: 낮은 장애물의 점수 기준. 12/14·12/24 저장 사진 2,217장에서 0.5면 거짓 10번(일행 다리·
+  /// 그림자 등), 0.75면 1번이고 볼라드·콘은 39→38번(`train/obstacle_t251/check/report.md`).
+  /// 그 사진들로 고른 시작값 — 실기기로 조정.
+  static const lowScore = 0.75;
 
   /// 가까움: 상자 높이가 화면 세로의 이 비율 이상. 추정값 — 세로 화면 시야(약 90°, 추정)에서
   /// 사람(1.7 m)은 약 3 m, 볼라드(0.8 m)는 약 1.5 m 안쪽에 해당. 실기기로 조정.
@@ -123,6 +170,16 @@ class ObstacleAlerter {
   static const cooldown = Duration(seconds: 4);
 
   static bool isNear(ObstacleBox b) => b.h >= nearHeight && b.y1 >= nearBottom;
+
+  /// T248(12/24 밤 실기기): 가로등·해를 등지면 내 그림자가 사람으로 잡혀 진동했다. 내 그림자는
+  /// 발에서 이어져 늘 화면 맨 아래에 닿고, 바닥에 누워 위 끝이 낮다. 저장 사진의 가까운 상자에서
+  /// 그림자 29/54를 막고 사람 0/100을 놓침(0.45면 43/54·1/100). 어린이·앉은 사람 사진은 없다 —
+  /// 발이 화면 안에 보이는 거리(아래 끝 < 0.97)에서는 그대로 알린다. 벽 그림자·긴 그림자는 못 막는다.
+  static const shadowTop = 0.5;
+  static const shadowBottom = 0.97;
+
+  static bool isOwnShadow(ObstacleBox b) =>
+      b.cls == obsPerson && b.y0 >= shadowTop && b.y1 >= shadowBottom;
 
   static String sideOf(double cx) =>
       cx < 1 / 3 ? 'left' : (cx > 2 / 3 ? 'right' : 'front');
@@ -141,18 +198,32 @@ class ObstacleAlerter {
   /// T234(12/13 실기기, 결정 D): 서 있는 동안([still])은 같은 종류·같은 쪽을 한 번만 —
   /// 신호를 기다리며 볼라드 옆에 서 있을 때 4~5초마다 17번 울렸다. 서기 직전 [cooldown]
   /// 안에 알린 것도 이미 알린 것으로 본다. 다시 걸으면 4초 쿨다운으로 돌아간다.
+  ///
+  /// T252: [up]을 주면 옆으로 지나칠 것은 고르지 않고 [passed]에 남긴다. 모르면(null) 종전대로.
   ObstacleAlert? pick(List<ObstacleBox> boxes, DateTime now,
-      {bool still = false}) {
+      {bool still = false, PhoneUp? up}) {
+    passed = null;
     _stillSince = still ? (_stillSince ?? now) : null;
     final stillFrom = _stillSince?.subtract(cooldown);
     ObstacleAlert? best;
     for (final b in boxes) {
-      if (!alertClasses.contains(b.cls) || b.score < alertScore) continue;
-      if (!isNear(b)) continue;
+      if (!alertClasses.contains(b.cls)) continue;
+      if (b.score < (b.cls == obsLow ? lowScore : alertScore)) continue;
+      if (!isNear(b) || isOwnShadow(b)) continue;
       final side = sideOf(b.cx);
       final last = _lastAlert['${b.cls}/$side'];
       if (last != null && now.difference(last) < cooldown) continue;
       if (last != null && stillFrom != null && last.isAfter(stillFrom)) continue;
+      final off = up == null ? null : sideOffsetM(b, up);
+      if (off != null && off.abs() > pathHalfWidthM) {
+        final key = 'passed/$side';
+        final at = _lastAlert[key];
+        if (at == null || now.difference(at) >= cooldown) {
+          _lastAlert[key] = now;
+          passed = (alert: ObstacleAlert(b.cls, side, b.h, b.score), offM: off);
+        }
+        continue;
+      }
       if (best == null || b.h > best.h) {
         best = ObstacleAlert(b.cls, side, b.h, b.score);
       }

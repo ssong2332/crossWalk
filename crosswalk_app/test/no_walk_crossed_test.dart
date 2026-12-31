@@ -10,7 +10,7 @@ import 'package:crosswalk_app/services/feedback_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const crossedMsg = '횡단보도를 건넜습니다.';
+  const crossedMsg = '다 건넜어요.';
   final base = DateTime(2026, 11, 12, 13, 50, 0);
   DateTime at(double s) => base.add(Duration(milliseconds: (s * 1000).round()));
 

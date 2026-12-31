@@ -145,6 +145,37 @@ class AngleEstimator {
     }
   }
 
+  /// T273: 화면 한 축의 좌표 [at]마다 Y·UV 평면 안의 위치. 두 축의 위치를 더하면
+  /// 그 점의 위치다([sensorCoord]의 x·y가 화면의 한 축에만 달려 있어서). 점마다
+  /// [sensorCoord]를 부르면 목록을 45만 개 만들어 한 번에 약 70ms 화면 스레드를 막았다.
+  /// 세로축([vertical])은 원점 몫을 뺀 값이라 가로축과 그대로 더한다.
+  static ({Int32List y, Int32List uv}) planeOffsets(
+      CameraImage image, int rotationDegrees, List<int> at,
+      {required bool vertical}) {
+    final yStride = image.planes[0].bytesPerRow;
+    final uvStride = image.planes[1].bytesPerRow;
+    final uvPixel = image.planes[1].bytesPerPixel ?? 1;
+    (int, int) offset(int x, int y) {
+      final s = sensorCoord(x, y, rotationDegrees, image.width, image.height);
+      return (
+        s[1] * yStride + s[0],
+        (s[1] ~/ 2) * uvStride + (s[0] ~/ 2) * uvPixel
+      );
+    }
+
+    final origin = vertical ? offset(0, 0) : (0, 0);
+    final y = Int32List(at.length), uv = Int32List(at.length);
+    for (int i = 0; i < at.length; i++) {
+      final o = vertical ? offset(0, at[i]) : offset(at[i], 0);
+      y[i] = o.$1 - origin.$1;
+      uv[i] = o.$2 - origin.$2;
+    }
+    return (y: y, uv: uv);
+  }
+
+  /// `clamp(0, 255)`와 같은 값 — `num`을 거치지 않아 빠르다.
+  static double clampByte(double v) => v < 0 ? 0 : (v > 255 ? 255 : v);
+
   /// 회전 후(=화면) 이미지의 크기. 90/270도에서는 가로세로가 바뀐다.
   static List<int> displaySize(int rotationDegrees, int w, int h) {
     final r = rotationDegrees % 360;
@@ -171,10 +202,6 @@ class AngleEstimator {
     final yPlane = image.planes[0].bytes;
     final uPlane = image.planes[1].bytes;
     final vPlane = image.planes[2].bytes;
-    final yStride = image.planes[0].bytesPerRow;
-    final uvStride = image.planes[1].bytesPerRow;
-    final uvPixel = image.planes[1].bytesPerPixel ?? 1;
-
     // 학습 시야 [cropRatio]만큼 중앙을 잘라 224로 줄인다(1.0이면 화면 전체).
     // 이걸 어긋나게 하면 화각이 달라져 물체가 학습 때와 다른 크기로 보인다.
     final cw = (dW * cropRatio).toInt();
@@ -188,6 +215,14 @@ class AngleEstimator {
     const plane = _inputSize * _inputSize;
     final buf = Float32List(3 * plane);
 
+    const grid = _inputSize * _sampleGrid;
+    final col = planeOffsets(image, rotationDegrees,
+        [for (int i = 0; i < grid; i++) ox + (i * cw) ~/ grid],
+        vertical: false);
+    final row = planeOffsets(image, rotationDegrees,
+        [for (int j = 0; j < grid; j++) oy + (j * ch) ~/ grid],
+        vertical: true);
+
     for (int dy = 0; dy < _inputSize; dy++) {
       for (int dx = 0; dx < _inputSize; dx++) {
         // kxk 격자를 평균낸다 — 점 하나만 찍어 읽으면(최근접) 1280폭을
@@ -198,26 +233,19 @@ class AngleEstimator {
         double rs = 0, gs = 0, bs = 0;
         int n = 0;
         for (int j = 0; j < _sampleGrid; j++) {
-          final py = oy + ((dy * _sampleGrid + j) * ch) ~/ (_inputSize * _sampleGrid);
+          final yRow = row.y[dy * _sampleGrid + j];
+          final uvRow = row.uv[dy * _sampleGrid + j];
           for (int i = 0; i < _sampleGrid; i++) {
-            final px =
-                ox + ((dx * _sampleGrid + i) * cw) ~/ (_inputSize * _sampleGrid);
-            final s = sensorCoord(px, py, rotationDegrees, w, h);
-            final sx = s[0], sy = s[1];
-            if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
-
-            final yIdx = sy * yStride + sx;
+            final yIdx = yRow + col.y[dx * _sampleGrid + i];
             if (yIdx >= yPlane.length) continue;
-            final yVal = yPlane[yIdx];
-            final uvIdx = (sy ~/ 2) * uvStride + (sx ~/ 2) * uvPixel;
+            final uvIdx = uvRow + col.uv[dx * _sampleGrid + i];
             if (uvIdx >= uPlane.length || uvIdx >= vPlane.length) continue;
-            final uVal = uPlane[uvIdx];
-            final vVal = vPlane[uvIdx];
+            final yVal = yPlane[yIdx];
+            final u = uPlane[uvIdx] - 128, v = vPlane[uvIdx] - 128;
 
-            rs += (yVal + 1.402 * (vVal - 128)).clamp(0, 255);
-            gs += (yVal - 0.344136 * (uVal - 128) - 0.714136 * (vVal - 128))
-                .clamp(0, 255);
-            bs += (yVal + 1.772 * (uVal - 128)).clamp(0, 255);
+            rs += clampByte(yVal + 1.402 * v);
+            gs += clampByte(yVal - 0.344136 * u - 0.714136 * v);
+            bs += clampByte(yVal + 1.772 * u);
             n++;
           }
         }

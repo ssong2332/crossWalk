@@ -57,6 +57,12 @@ class StillnessDetector {
   /// 마지막으로 계산한 움직임 크기(m/s², 기록용). 창이 덜 찼으면 null.
   double? get motion => _motion;
 
+  /// T253: 지금 쓸 수 있는 움직임 크기. 센서 표본이 [staleAfter]보다 오래되면 null.
+  double? motionAt(DateTime now) {
+    final last = _lastSampleAt;
+    return last != null && now.difference(last) <= staleAfter ? _motion : null;
+  }
+
   /// 지금 서 있다고 볼 것인가. 센서 표본이 [staleAfter]보다 오래되면 false.
   bool isStillAt(DateTime now) {
     final last = _lastSampleAt;

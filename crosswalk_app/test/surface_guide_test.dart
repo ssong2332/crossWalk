@@ -77,6 +77,7 @@ void main() {
       final f = SurfaceFeatures.fromLogits(
           List.generate(SurfaceClass.count, (c) => plane(c)));
       expect(f.crosswalkAll, closeTo(6 / 24, 1e-9));
+      expect(f.crosswalkX, closeTo(14 / 6 / 6, 1e-9)); // T282
       expect(f.front.crosswalk, 0.5);
       expect(f.left.crosswalk, 0.0);
       expect(f.left.sidewalk, 1.0, reason: '아래 절반 칸 비율은 그대로');
