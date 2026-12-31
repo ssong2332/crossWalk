@@ -1666,6 +1666,8 @@ class _CameraScreenState extends State<CameraScreen>
     _crosswalkGate.note(f.crosswalkAll, DateTime.now());
     _feedback.noteFrontCrosswalk(f.front.crosswalk, DateTime.now(),
         left: f.left.crosswalk, right: f.right.crosswalk); // T277·T278
+    _feedback.noteFarCrosswalk(
+        f.crosswalkAll, f.crosswalkX, f.front.crosswalk); // T282
     // T138: 발밑(맨 아래 1/6 줄) 비율 — 연석 위 오판 확인(CurbFrontGate 표).
     final foot = _surfaceEstimator.lastFoot;
     if (foot != null) {
@@ -1695,6 +1697,7 @@ class _CameraScreenState extends State<CameraScreen>
       'F': ratios(f.front),
       'R': ratios(f.right),
       'cw': f.crosswalkAll,
+      'cwx': f.crosswalkX,
       // T138: 발밑(맨 아래 1/6 줄, 전체 폭) [인도+선형+점형, 횡단보도] 비율.
       if (foot != null) 'foot': [foot.ground, foot.crosswalk],
       'st': _fieldState,

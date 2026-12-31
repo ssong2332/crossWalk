@@ -1040,7 +1040,7 @@ class WalkInfoService {
     if (fb != null && fb.atKerb && _kerbReady && _announceGuide(nav, fb, s, now)) {
       return;
     }
-    if (fb != null && _announceSide(nav, fb, now)) return;
+    if (fb != null && _announceSide(nav, fb, now, s)) return;
     _checkHeading(nav, s, now, walking: pos.speed >= 0.5);
   }
 
@@ -1048,12 +1048,17 @@ class WalkInfoService {
 
   /// T278: 연석에 서 있는데 횡단보도가 옆에만 보이면 그쪽을 말한다(기존 문장, 15초 간격).
   /// 카메라로 본 것이라 GPS 오차와 상관없다. 실제 12/27에서는 두 번 해당했고 둘 다 맞았다.
-  bool _announceSide(NavGuide nav, FeedbackService fb, DateTime now) {
+  /// T282: 분류기가 '앞에 횡단보도'로 보지 않아도, 경로 횡단보도가 12m 안이면 화면 전체로 본 쪽을
+  /// 말한다(게임 12/31 recm602·604: 2~3m 옆에 두고 60초 말이 없었음).
+  bool _announceSide(
+      NavGuide nav, FeedbackService fb, DateTime now, double s) {
     int side() {
       final t = DateTime.now();
       final m = fb.motionAt(t);
-      return fb.atKerb && m != null && m < CrossingStartGate.minMotion
-          ? fb.crosswalkSide(t)
+      if (m == null || m >= CrossingStartGate.minMotion) return 0;
+      if (fb.atKerb) return fb.crosswalkSide(t);
+      return !fb.onCrosswalk && nav.crosswalkNear(s)
+          ? fb.farCrosswalkSide(t)
           : 0;
     }
 
@@ -1065,10 +1070,10 @@ class WalkInfoService {
     }
     _sideAt = now;
     String? text() {
-      final s = side();
-      return s == 0 || !identical(nav, _nav)
+      final d = side();
+      return d == 0 || !identical(nav, _nav)
           ? null
-          : turnAtMessage(s < 0 ? 212 : 213, fb.language);
+          : turnAtMessage(d < 0 ? 212 : 213, fb.language);
     }
 
     final msg = text()!;

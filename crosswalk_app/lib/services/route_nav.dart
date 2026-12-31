@@ -517,6 +517,17 @@ class NavGuide {
     _near.remove(i);
   }
 
+  /// T282: 다음 안내점이 아직 안 건넌 횡단보도이고 [kTurnAtM] 안인가.
+  bool crosswalkNear(double s) {
+    for (var i = 0; i < geo.guides.length; i++) {
+      final g = geo.guides[i];
+      if (g.s - s < -kPassedM || _crossed.contains(i)) continue;
+      if (turnPhrase(g.turnType, AppLanguage.ko) == null) continue;
+      return isCrosswalkType(g.turnType) && g.s - s <= kTurnAtM;
+    }
+    return false;
+  }
+
   int? _clock(GuidePoint g, double? heading) => heading == null
       ? null
       : clockOf(angleDiff(geo.bearingAhead(g.s, 10), heading));

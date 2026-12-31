@@ -665,6 +665,70 @@ void main() {
     }
   });
 
+  test('T282: 멈춰 있고 경로 횡단보도가 가까우면 화면 전체로 본 쪽을 말한다', () async {
+    final cwGeo = {
+      'features': [
+        ...geo['features']!,
+        {
+          'type': 'Feature',
+          'geometry': {
+            'type': 'Point',
+            'coordinates': [lon0, lat0 + dLat100 * 0.5]
+          },
+          'properties': {'turnType': 212},
+        },
+      ]
+    };
+    // (북쪽 m, 몫, 가로, 앞 칸, 본 횟수, 서 있음) → 말
+    for (final (m, all, x, front, n, standing, want) in [
+      (42.0, 0.05, 0.8, 0.0, 3, true, '오른쪽에 횡단보도'),
+      (42.0, 0.05, 0.2, 0.0, 3, true, '왼쪽에 횡단보도'),
+      (42.0, 0.05, 0.8, 0.0, 2, true, null), // 아직 두 번
+      (42.0, 0.02, 0.8, 0.0, 3, true, null), // 너무 작음
+      (42.0, 0.05, 0.5, 0.0, 3, true, null), // 가운데
+      (42.0, 0.30, 0.8, 0.4, 3, true, null), // 바로 앞에도 있음
+      (42.0, 0.05, 0.8, 0.0, 3, false, null), // 걷는 중
+      (20.0, 0.05, 0.8, 0.0, 3, true, null), // 경로 횡단보도가 30m 앞
+    ]) {
+      EventLog.instance.clearForTest();
+      final positions = StreamController<Position>();
+      WalkInfoService.debugPositionSource = () => positions.stream;
+      WalkInfoService.debugHttpGet = (uri, headers) async =>
+          uri.path == '/tmap/routes/pedestrian' ? cwGeo : <String, dynamic>{};
+      final fb = FeedbackService();
+      final w = WalkInfoService.instance;
+      expect(await w.start(fb), isNull);
+      positions.add(at(0));
+      await pumpEventQueue();
+      expect(await w.startRouteTo(dest), isNull);
+      positions.add(at(m));
+      await pumpEventQueue();
+      final t0 = DateTime.now().subtract(const Duration(seconds: 4));
+      for (var ms = 0; ms <= 4000; ms += 66) {
+        fb.addAccelerometer(0, 0, standing || ms % 132 == 0 ? 9.81 : 5,
+            t0.add(Duration(milliseconds: ms)));
+      }
+      for (var i = 0; i < n; i++) {
+        fb.noteFrontCrosswalk(front, DateTime.now());
+        fb.noteFarCrosswalk(all, x, front);
+      }
+      for (var i = 0; i < 2; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        w.onHeading(0);
+      }
+      final said = EventLog.instance.earlyLines
+          .map((l) => jsonDecode(l) as Map<String, dynamic>)
+          .where((e) => e['ev'] == 'walk.turn' && e['why'] == 'side')
+          .map((e) => e['text'])
+          .toList();
+      expect(said, want == null ? isEmpty : [want],
+          reason: '$m/$all/$x/$front/$n/$standing');
+      await w.stop();
+      await positions.close();
+      await fb.dispose();
+    }
+  });
+
   test('T276: 도착을 말한 뒤 목적지에서 멀어지면 쪽을 다시 말하고, 안내를 끄면 말하지 않는다', () async {
     List<String> said() => EventLog.instance.earlyLines
         .map((l) => jsonDecode(l) as Map<String, dynamic>)

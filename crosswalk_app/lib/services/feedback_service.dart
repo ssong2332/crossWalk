@@ -2530,6 +2530,28 @@ class FeedbackService {
     return t != null && now.difference(t) <= kFrontCrosswalkHold ? _side : 0;
   }
 
+  /// T282: 화면 전체로 본 먼 옆 횡단보도. 앞 칸에는 없고 화면의 3% 이상이 한쪽에 몰린 것이
+  /// 세 번 이어져야 한다. 실제 사진(12/11·12/26, 멈춘 동안) 10번 중 9 맞음·1 애매.
+  int _farSide = 0, _farLast = 0, _farRun = 0;
+  void noteFarCrosswalk(double all, double x, double front) {
+    final side = all >= 0.03 && front < kFrontCrosswalk
+        ? (x < 0.35 ? -1 : (x > 0.65 ? 1 : 0))
+        : 0;
+    _farRun = side == _farLast ? _farRun + 1 : 1;
+    _farLast = side;
+    if (side == 0) {
+      _farSide = 0;
+    } else if (_farRun >= 3) {
+      _farSide = side;
+    }
+  }
+
+  /// T282: [noteFarCrosswalk]가 정한 쪽. -1 왼쪽, 1 오른쪽, 0 아님·모름.
+  int farCrosswalkSide(DateTime now) {
+    final t = _floorAt;
+    return t != null && now.difference(t) <= kFrontCrosswalkHold ? _farSide : 0;
+  }
+
   /// 횡단보도가 바로 앞에 보였는가. 노면 안내가 꺼져 있으면 모르므로 종전처럼 true.
   bool crosswalkInFront(DateTime now) {
     bool recent(DateTime? t) =>
