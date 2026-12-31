@@ -516,13 +516,13 @@ class WalkInfoService {
           ({required again}) => nav.finishAt(at, again: again),
           skipGap: afterCrossing);
       unawaited(fb.vibrateUrgency(Urgency.info, 'nav'));
-    } else if (afterCrossing) {
+    } else {
+      // T281: 평소 예고도 끊기면 지금 거리로 다시 말한다. 전에는 "차도 주의"에 끊긴 뒤 다시
+      // 말하지 않아 횡단보도를 그냥 지나쳤다(게임 12/31 recs602~604에서 끊김 4번, 다시 말함 0번).
       final i = nav.lastPre!;
       fb.announceTurn(msg, () => _preNow(nav, fb, i), ({required again}) {
         if (again) nav.redoPre(i);
-      }, skipGap: true);
-    } else {
-      unawaited(fb.announceRoute(msg));
+      }, skipGap: afterCrossing, mustSay: afterCrossing);
     }
     return true;
   }

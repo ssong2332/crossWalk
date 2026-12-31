@@ -559,6 +559,65 @@ void main() {
     await fb.dispose();
   });
 
+  test('T281: 횡단보도 예고가 차도 주의에 끊기면 지금 거리로 다시 말하고, 되풀이 차도에는 안 끊긴다', () async {
+    final said = <String>[];
+    Completer<int>? talking;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('flutter_tts'), (c) async {
+      if (c.method == 'stop' && !(talking?.isCompleted ?? true)) {
+        talking!.complete(1);
+      }
+      if (c.method != 'speak') return 1;
+      final a = c.arguments;
+      said.add(a is Map ? a['text'] as String : a as String);
+      return (talking = Completer<int>()).future;
+    });
+    final cwGeo = {
+      'features': [
+        ...geo['features']!,
+        {
+          'type': 'Feature',
+          'geometry': {
+            'type': 'Point',
+            'coordinates': [lon0, lat0 + dLat100 * 0.5]
+          },
+          'properties': {'turnType': 212},
+        },
+      ]
+    };
+    final positions = StreamController<Position>();
+    WalkInfoService.debugPositionSource = () => positions.stream;
+    WalkInfoService.debugHttpGet = (uri, headers) async =>
+        uri.path == '/tmap/routes/pedestrian' ? cwGeo : <String, dynamic>{};
+    final fb = FeedbackService();
+    final w = WalkInfoService.instance;
+    expect(await w.start(fb), isNull);
+    positions.add(at(0));
+    await pumpEventQueue();
+    expect(await w.startRouteTo(dest), isNull);
+    positions.add(at(20)); // 횡단보도 30m 앞
+    await pumpEventQueue();
+    expect(said, hasLength(1));
+    expect(said.last, startsWith('30미터 앞'));
+    await fb.sayRoad('차도 주의', 0);
+    await pumpEventQueue();
+    expect(said.last, '차도 주의');
+    positions.add(at(30)); // 그사이 10m 더 걸음
+    await pumpEventQueue();
+    talking!.complete(1);
+    await Future<void>.delayed(const Duration(milliseconds: 2500));
+    expect(said, hasLength(3));
+    expect(said.last, startsWith('20미터 앞'));
+    await fb.sayRoad('차도 주의', 0);
+    await pumpEventQueue();
+    expect(said, hasLength(3), reason: '되풀이 차도는 진동만');
+    talking!.complete(1);
+    await pumpEventQueue();
+    await w.stop();
+    await positions.close();
+    await fb.dispose();
+  });
+
   test('T278: 연석에 서 있는데 횡단보도가 옆 칸에만 보이면 그쪽을 말한다', () async {
     // (왼, 앞, 오, 서 있음) → 말. 셋째는 바로 앞, 넷째는 걷는 중.
     for (final (l, f, r, standing, want) in [
