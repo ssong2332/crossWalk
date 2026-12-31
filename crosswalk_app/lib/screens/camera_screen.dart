@@ -1485,7 +1485,7 @@ class _CameraScreenState extends State<CameraScreen>
   final CautionGuide _cautionGuide = CautionGuide();
   bool _cautionEnabled = false;
 
-  // T125: 노면 횡단보도 확인(개발, 기본 꺼짐). 노면 판정(위 두 스위치 중 하나가
+  // T125: 노면 횡단보도 확인(개발, 시험용 앱은 기본 켬). 노면 판정(위 두 스위치 중 하나가
   // 켜졌을 때만 돎)의 화면 전체 횡단보도 비율을 받아 approach를 거른다. 이 설정
   // 때문에 노면 모델을 따로 켜지는 않는다 — 꺼져 있으면 기록에 `na`만 남긴다.
   final CrosswalkSurfaceGate _crosswalkGate = CrosswalkSurfaceGate();
@@ -1493,7 +1493,7 @@ class _CameraScreenState extends State<CameraScreen>
   final CrossingStartGate _crossingStartGate = CrossingStartGate();
   double? _footCrosswalk;
   DateTime _footAt = DateTime(0);
-  bool _crosswalkGateEnabled = false;
+  bool _crosswalkGateEnabled = true; // T283: 시험용 앱에서 기본 켬
 
   bool get _surfaceRunning =>
       (_surfaceEnabled || _cautionEnabled) && _surfaceEstimator.isReady;

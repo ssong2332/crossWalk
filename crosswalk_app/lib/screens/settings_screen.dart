@@ -116,7 +116,7 @@ class SettingsScreen extends StatefulWidget {
   final bool floorSignalEnabled;
   final ValueChanged<bool>? onFloorSignalChanged;
 
-  // T125: 노면 횡단보도 확인(실험, 기본 꺼짐 — `crosswalk_surface_gate.dart`).
+  // T125: 노면 횡단보도 확인(실험, 시험용 앱은 기본 켬 — `crosswalk_surface_gate.dart`).
   // 콜백이 없으면 스위치를 그리지 않는다.
   final bool crosswalkGateEnabled;
   final ValueChanged<bool>? onCrosswalkGateChanged;
