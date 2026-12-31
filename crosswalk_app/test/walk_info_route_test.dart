@@ -679,16 +679,19 @@ void main() {
         },
       ]
     };
-    // (북쪽 m, 몫, 가로, 앞 칸, 본 횟수, 서 있음) → 말
-    for (final (m, all, x, front, n, standing, want) in [
-      (42.0, 0.05, 0.8, 0.0, 3, true, '오른쪽에 횡단보도'),
-      (42.0, 0.05, 0.2, 0.0, 3, true, '왼쪽에 횡단보도'),
-      (42.0, 0.05, 0.8, 0.0, 2, true, null), // 아직 두 번
-      (42.0, 0.02, 0.8, 0.0, 3, true, null), // 너무 작음
-      (42.0, 0.05, 0.5, 0.0, 3, true, null), // 가운데
-      (42.0, 0.30, 0.8, 0.4, 3, true, null), // 바로 앞에도 있음
-      (42.0, 0.05, 0.8, 0.0, 3, false, null), // 걷는 중
-      (20.0, 0.05, 0.8, 0.0, 3, true, null), // 경로 횡단보도가 30m 앞
+    // (북쪽 m, 몫, 가로, 앞 칸, 본 횟수, 서 있음) → 말. 둘째 줄은 마지막 판정이 '앞에 횡단보도'인
+    // 채 판정이 끊긴 경우(게임 recm602).
+    for (final (cls, m, all, x, front, n, standing, want) in [
+      ('none', 42.0, 0.05, 0.8, 0.0, 3, true, '오른쪽에 횡단보도'),
+      ('approach', 42.0, 0.05, 0.8, 0.0, 3, true, '오른쪽에 횡단보도'),
+      ('front', 42.0, 0.05, 0.8, 0.0, 3, true, null), // 횡단보도 위
+      ('none', 42.0, 0.05, 0.2, 0.0, 3, true, '왼쪽에 횡단보도'),
+      ('none', 42.0, 0.05, 0.8, 0.0, 2, true, null), // 아직 두 번
+      ('none', 42.0, 0.02, 0.8, 0.0, 3, true, null), // 너무 작음
+      ('none', 42.0, 0.05, 0.5, 0.0, 3, true, null), // 가운데
+      ('none', 42.0, 0.30, 0.8, 0.4, 3, true, null), // 바로 앞에도 있음
+      ('none', 42.0, 0.05, 0.8, 0.0, 3, false, null), // 걷는 중
+      ('none', 20.0, 0.05, 0.8, 0.0, 3, true, null), // 경로 횡단보도가 30m 앞
     ]) {
       EventLog.instance.clearForTest();
       final positions = StreamController<Position>();
@@ -701,6 +704,7 @@ void main() {
       positions.add(at(0));
       await pumpEventQueue();
       expect(await w.startRouteTo(dest), isNull);
+      unawaited(fb.alert(cls, 0.9));
       positions.add(at(m));
       await pumpEventQueue();
       final t0 = DateTime.now().subtract(const Duration(seconds: 4));
@@ -722,7 +726,7 @@ void main() {
           .map((e) => e['text'])
           .toList();
       expect(said, want == null ? isEmpty : [want],
-          reason: '$m/$all/$x/$front/$n/$standing');
+          reason: '$cls/$m/$all/$x/$front/$n/$standing');
       await w.stop();
       await positions.close();
       await fb.dispose();

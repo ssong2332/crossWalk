@@ -1048,7 +1048,7 @@ class WalkInfoService {
 
   /// T278: 연석에 서 있는데 횡단보도가 옆에만 보이면 그쪽을 말한다(기존 문장, 15초 간격).
   /// 카메라로 본 것이라 GPS 오차와 상관없다. 실제 12/27에서는 두 번 해당했고 둘 다 맞았다.
-  /// T282: 분류기가 '앞에 횡단보도'로 보지 않아도, 경로 횡단보도가 12m 안이면 화면 전체로 본 쪽을
+  /// T282: 분류기 판정과 상관없이(횡단보도 위만 빼고) 경로 횡단보도가 12m 안이면 화면 전체로 본 쪽을
   /// 말한다(게임 12/31 recm602·604: 2~3m 옆에 두고 60초 말이 없었음).
   bool _announceSide(
       NavGuide nav, FeedbackService fb, DateTime now, double s) {
@@ -1056,7 +1056,8 @@ class WalkInfoService {
       final t = DateTime.now();
       final m = fb.motionAt(t);
       if (m == null || m >= CrossingStartGate.minMotion) return 0;
-      if (fb.atKerb) return fb.crosswalkSide(t);
+      final close = fb.atKerb ? fb.crosswalkSide(t) : 0;
+      if (close != 0) return close;
       return !fb.onCrosswalk && nav.crosswalkNear(s)
           ? fb.farCrosswalkSide(t)
           : 0;
